@@ -133,3 +133,13 @@ dict2slip/
 | 镜像（GitCode） | https://gitcode.com/gp1000/dict2slip |
 
 分支统一为 `main`，两端保持同一 commit。改完代码一键同步：Windows 用 `.\sync-mirror.ps1`，Linux/macOS 用 `./sync-mirror.sh`。
+
+## 10. 赛前已有与赛期新增
+
+按赛事规则，基于已有代码参赛须在说明文档中写明赛前已有的部分，评审只看赛期内新增的部分。
+
+- **baseline commit**：`0c4969c`（全 hash `0c4969cbeb845f103e8e321e5d93d443988a1678`），即本仓库首个提交。
+- **赛前已有**：仅方法论与字段口径经验（作者此前的银行转账意图抽取 LoRA 项目），**代码零复用**；本仓库现有代码全部于 2026-12-27 新写。
+- **赛期新增（2027-01-11 至 01-15）**：模型侧字段抽取与提示词调优、结构化输出与后处理管线联调、批量并发的性能实测与调参、界面完善与 90 秒 demo、方向二的 INT4 量化 Dockerfile 与 benchmark、模型实测评测数字补全。
+
+更细的清单见 `docs/baseline-declaration.md`。
