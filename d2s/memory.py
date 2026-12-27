@@ -31,6 +31,7 @@ class PayMemory:
                  seed: str | Path | None = None) -> None:
         self.path = Path(path)
         self.keep = keep
+        self.seed = Path(seed) if seed is not None else None
         # 第一次起来时用样例历史开个头，之后就以运行中的那份为准。
         # 样例和运行数据分开，评审复跑时看到的历史才是可预期的。
         if seed is not None and not self.path.exists():
@@ -41,6 +42,21 @@ class PayMemory:
                 pass
         self._lock = threading.Lock()
         self.items: list[dict] = self._load()
+
+    def reset(self, seed: str | Path | None = None) -> int:
+        """把记忆退回样例历史。只给演示复位用，不参与任何判定。"""
+        src = Path(seed) if seed is not None else self.seed
+        items: list[dict] = []
+        if src is not None:
+            try:
+                data = json.loads(Path(src).read_text("utf-8"))
+                items = data if isinstance(data, list) else []
+            except (OSError, ValueError):
+                items = []
+        with self._lock:
+            self.items = items
+            self._save()
+            return len(self.items)
 
     # ---------------------------------------------------------- 存取
     def _load(self) -> list[dict]:

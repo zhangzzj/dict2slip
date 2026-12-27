@@ -87,7 +87,7 @@ def main(argv=None) -> int:
     brain = Brain(args.base_url, args.model, mock=args.mock,
                   names=[a["name"] for a in book.accounts],
                   api_key=args.api_key, no_thinking=args.no_thinking)
-    app = App(brain, book, double_check=args.double_check)
+    app = App(brain, book, double_check=args.double_check, persist_memory=False)
 
     cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))
     rows = []

@@ -16,11 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import chat, decide, fields, intent, taskrun, team
+from . import blueprint, chat, decide, fields, intent, taskrun, team
 from .accounts import AccountBook
 from .agent import AGENT_VERSION, AgentRuntime
 from .brain import Brain, ModelError
 from .memory import PayMemory
+from .obs import Observability
 from .session import SessionStore
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,12 +33,16 @@ MAX_TURNS = 8
 class App:
     def __init__(self, brain: Brain, book: AccountBook, batch_workers: int = 8,
                  double_check: bool = False, use_mcp: bool = True,
-                 memory_path: str | None = None):
+                 memory_path: str | None = None, persist_memory: bool = True):
         self.brain = brain
         self.book = book
         # 记忆跟着柜口走，不跟着对话走：会话结束、服务重启都还在。
-        self.memory = PayMemory(Path(memory_path) if memory_path else ROOT / "data" / "memory.json",
-                                seed=ROOT / "data" / "memory.seed.json")
+        # 评测必须关掉它（persist_memory=False）：否则同一份历史会在用例之间串味，
+        # 测出来的就不再是"这一句能不能办"，而是"这台机器记得多少"。
+        self.memory = (PayMemory(Path(memory_path) if memory_path else ROOT / "data" / "memory.json",
+                                 seed=ROOT / "data" / "memory.seed.json")
+                       if persist_memory else None)
+        self.obs = Observability()
         self.runtime = AgentRuntime(brain, book, double_check=double_check,
                                     use_mcp=use_mcp, memory=self.memory)
         self.double_check = double_check
@@ -83,6 +88,18 @@ class App:
             st.pop("pending", None)
         st["status"] = "done" if out["done"] else "need_info"
         self.sessions.put(sid, st)
+        return out
+
+    def stamp(self, out: dict) -> dict:
+        """每个出口统一盖上"这一单走了哪几层、命中了哪几个创新点"。
+
+        放在出口而不是编排里，是因为四条路径（单笔/多轮/任务/挂起）都要有；
+        分开写四遍，早晚有一处忘了盖。
+        """
+        try:
+            out["blueprint"] = blueprint.validate(out.get("trace") or [], out)
+        except Exception:
+            pass
         return out
 
     def chat(self, text: str, sid: str | None = None) -> dict:
@@ -233,6 +250,13 @@ def make_handler(app: App):
                     },
                 })
                 return
+            if path == "/api/architecture":
+                # 架构只从 blueprint 出一份，界面画的和代码走的是同一份数据
+                self._json(blueprint.public())
+                return
+            if path == "/api/obs":
+                self._json(app.obs.snapshot())
+                return
             if path == "/api/sessions":
                 self._json(app.sessions.stats())
                 return
@@ -246,11 +270,23 @@ def make_handler(app: App):
         def do_POST(self):
             path = urlparse(self.path).path
             body = self._body()
+            if path == "/api/reset":
+                # 演示复位：记忆退回样例历史、观测清零、会话清空。
+                # 只为把 demo 从同一个已知状态开始录，不参与任何判定逻辑。
+                app.sessions = SessionStore()
+                kept = app.memory.reset() if app.memory else 0
+                app.obs.reset()
+                self._json({"ok": True, "memory_items": kept})
+                return
             if path == "/api/fill":
-                self._json(app.fill(body.get("text", ""), sid=body.get("session_id") or None))
+                out = app.fill(body.get("text", ""), sid=body.get("session_id") or None)
+                app.stamp(out)
+                self._json(out)
                 return
             if path == "/api/chat":
                 out = app.chat(body.get("text", ""), sid=body.get("session_id") or None)
+                app.stamp(out)
+                app.obs.record(body.get("text", "") or "", out)
                 self._json(chat.package(out))
                 return
             if path == "/api/batch":

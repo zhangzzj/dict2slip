@@ -410,6 +410,8 @@ class AgentRuntime:
         #      是的话就把选择合进已知字段，这一单接着办，不用人重新报一遍。
         chosen = decide.resolve(said, pending) if pending else None
         locks: dict[str, str] = {}
+        # 人刚刚确认过"这确实不是重复付款"：这一轮不能再拿同一条旧账拦他
+        force_repeat = bool((chosen or {}).get("apply", {}).get("force_repeat")) if chosen else False
         if chosen:
             applied = chosen.get("apply") or {}
             if applied.get("split"):
@@ -626,6 +628,28 @@ class AgentRuntime:
         # 8) 决策：撞号选谁、户名与卡矛盾、超限怎么拆。
         #    这一步放在最后，因为它用的是"这一单现在到底长什么样"的结论。
         decision = self._decide(raw, tail, acct_hits)
+
+        # 8.0) 合规官可以推翻制单官：同一收款人、同一金额、近 90 天已经付过。
+        #      这是记忆真正改变结果的地方——不是旁边提示一句，而是否掉"可落单"这个结论。
+        #      全系统只有这一处会发生"后一个岗位否掉前一个岗位"，且依据可查。
+        if not decision and doc.get("ready") and not force_repeat:
+            rep = [h for h in hints if h.get("kind") == "repeat"]
+            if rep:
+                h = rep[0]
+                decision = {
+                    "kind": "repeat",
+                    "question": f"{h['text']}。这单还发吗？",
+                    "options": [
+                        {"label": "确认不是重复，照办", "apply": {"force_repeat": True}},
+                        {"label": "先不发，我去核", "apply": {}},
+                    ],
+                }
+                _step(trace, "challenge", "guard_challenge",
+                      {"by": "guard", "against": "clerk", "basis": "memory"},
+                      {"verdict": "成立", "effect": "可落单 → 要你定"}, 0,
+                      note="合规官据柜口记忆否掉制单官结论，降为要你定",
+                      agent="guard", via="rule")
+
         if decision:
             doc = dict(doc)
             doc["ready"] = False

@@ -54,7 +54,7 @@ def main(argv=None) -> int:
     brain = Brain(base_url, model, mock=mock,
                   names=[a["name"] for a in book.accounts],
                   api_key=api_key, no_thinking=no_thinking)
-    app = App(brain, book)
+    app = App(brain, book, persist_memory=False)
 
     rows = []
     passed = 0

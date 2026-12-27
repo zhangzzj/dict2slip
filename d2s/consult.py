@@ -118,14 +118,25 @@ def build(trace: list, doc: dict) -> dict:
     dc = _find(trace, "decide")
     decision = (doc or {}).get("decision") or ""
     if dc and decision:
-        say("guard", f"这里有 {len(doc.get('options') or [])} 个选择，我不替你定", kind="ask")
-        conflicts.append({
-            "topic": {"ambiguous": "撞号选谁", "conflict": "户名与卡不一致",
-                      "over_limit": "超限怎么走", "blocked": "账户状态异常"}.get(decision, "需你定"),
-            "between": ["guard", "host"],
-            "picked": "",
-            "why": "涉及把钱打给谁、打多少，必须由人拍板",
-        })
+        if decision == "repeat":
+            # 这一幕是全场唯一"后岗否掉前岗"的地方，必须写清依据与裁决
+            say("guard", "这张单我不签：同一笔钱近期付过，先让人确认。", kind="conflict")
+            conflicts.append({
+                "topic": "重复付款",
+                "between": ["guard", "clerk"],
+                "picked": "guard",
+                "why": "制单官按字段齐备判了可落单；合规官据柜口记忆否掉——同人同额近期已付，"
+                       "按「钱不出错优先」以合规官为准，降为要你定。",
+            })
+        else:
+            say("guard", f"这里有 {len(doc.get('options') or [])} 个选择，我不替你定", kind="ask")
+            conflicts.append({
+                "topic": {"ambiguous": "撞号选谁", "conflict": "户名与卡不一致",
+                          "over_limit": "超限怎么走", "blocked": "账户状态异常"}.get(decision, "需你定"),
+                "between": ["guard", "host"],
+                "picked": "",
+                "why": "涉及把钱打给谁、打多少，必须由人拍板",
+            })
 
     # 9) 陪办官定调
     if decision:
