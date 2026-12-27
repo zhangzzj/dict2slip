@@ -7,4 +7,5 @@ bench/results/*.json
 logs-*.log
 run.log
 run.err.log
+results/*.log
 .DS_Store

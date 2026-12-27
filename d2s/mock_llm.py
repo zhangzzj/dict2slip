@@ -115,10 +115,24 @@ def _payee_name(text: str) -> str:
     return ""
 
 
+def _purpose(text: str) -> str:
+    """取用途；出现纠正词且报了不止一个用途时，以最后一次为准。
+
+    和 _amount 同一个道理：多轮拼接后"不是货款，是运费"两个词都在，
+    没有这条规则，改用途永远被第一轮钉死。
+    """
+    hits = sorted((text.find(p), p) for p in _PURPOSES if p in text)
+    if not hits:
+        return ""
+    if _CORRECTION.search(text) and len(hits) > 1:
+        return hits[-1][1]
+    return hits[0][1]
+
+
 def _tail(text: str) -> str:
-    m = re.search(r"尾号[^0-9]{0,6}(\d{4,6})", text)
-    if m:
-        return m.group(1)
+    tails = re.findall(r"尾号[^0-9]{0,6}(\d{4,6})", text)
+    if tails:
+        return tails[-1] if _CORRECTION.search(text) else tails[0]
     m = re.search(r"(\d{4})\s*(?:那?张卡|的卡|卡)", text)
     if m:
         return m.group(1)
@@ -126,7 +140,7 @@ def _tail(text: str) -> str:
 
 
 def extract_rule_based(text: str, names: list[str] | None = None) -> dict:
-    purpose = next((p for p in _PURPOSES if p in text), "")
+    purpose = _purpose(text)
     # 口述里出现账户表姓名时直接用最长匹配，比正则猜边界稳得多（仅 mock 模式）
     hit = ""
     for n in names or []:
@@ -140,5 +154,5 @@ def extract_rule_based(text: str, names: list[str] | None = None) -> dict:
         "amount": _amount(text),
         "amount_cn": "",
         "purpose": purpose,
-        "urgent": "是" if ("加急" in text or "急" in text) else "否",
+        "urgent": "是" if ("加急" in text and "不加急" not in text) else "否",
     }

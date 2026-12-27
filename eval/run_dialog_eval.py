@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -35,11 +36,24 @@ def check(case: dict, got: dict) -> list[str]:
 
 
 def main(argv=None) -> int:
-    mock = "--mock" in (argv if argv is not None else sys.argv[1:])
+    args = sys.argv[1:] if argv is None else argv
+    mock = "--mock" in args
+    base_url = "http://127.0.0.1:30000"
+    model = "qwen4-35b"
+    api_key = os.environ.get("D2S_API_KEY") or None
+    no_thinking = "--no-thinking" in args
+    for i, a in enumerate(args):
+        if a == "--base-url" and i + 1 < len(args):
+            base_url = args[i + 1]
+        if a == "--model" and i + 1 < len(args):
+            model = args[i + 1]
+        if a == "--api-key" and i + 1 < len(args):
+            api_key = args[i + 1]
     cases = json.loads((ROOT / "eval" / "dialog_cases.json").read_text(encoding="utf-8"))
     book = AccountBook()
-    brain = Brain("http://127.0.0.1:30000", "qwen4-35b", mock=mock,
-                  names=[a["name"] for a in book.accounts])
+    brain = Brain(base_url, model, mock=mock,
+                  names=[a["name"] for a in book.accounts],
+                  api_key=api_key, no_thinking=no_thinking)
     app = App(brain, book)
 
     rows = []

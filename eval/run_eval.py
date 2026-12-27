@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -51,6 +52,8 @@ def main(argv=None):
     ap.add_argument("--mock", action="store_true")
     ap.add_argument("--base-url", default="http://127.0.0.1:30000")
     ap.add_argument("--model", default="qwen4-35b")
+    ap.add_argument("--api-key", default=os.environ.get("D2S_API_KEY") or None)
+    ap.add_argument("--no-thinking", action="store_true")
     ap.add_argument("--cases", default=str(ROOT / "eval" / "cases.json"))
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args(argv)
@@ -58,7 +61,8 @@ def main(argv=None):
     cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))
     book = AccountBook()
     brain = Brain(args.base_url, args.model, mock=args.mock,
-                  names=[a["name"] for a in book.accounts])
+                  names=[a["name"] for a in book.accounts],
+                  api_key=args.api_key, no_thinking=args.no_thinking)
     runtime = AgentRuntime(brain, book)
 
     def run(case):

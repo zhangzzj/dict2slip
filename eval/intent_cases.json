@@ -1,0 +1,147 @@
+[
+  {
+    "id": "I01",
+    "note": "单轮全字段，最标准的柜面口述",
+    "turns": ["给王建国打三万二，尾号 8842，货款"],
+    "expect": [{"primary": "填单", "ready": true, "done": true, "amount": "32000.00"}]
+  },
+  {
+    "id": "I02",
+    "note": "漏尾号，应追问账号而不是硬猜",
+    "turns": ["给王建国打三万二，货款"],
+    "expect": [{"primary": "填单", "ready": false, "question_has": "收款人账号"}]
+  },
+  {
+    "id": "I03",
+    "note": "纯查账户：只问不给单，不该调模型",
+    "turns": ["张伟的尾号是多少"],
+    "expect": [{"primary": "查账户", "answer_has": "8901"}]
+  },
+  {
+    "id": "I04",
+    "note": "查撞号账户，要把候选列出来让人选",
+    "turns": ["尾号 8842 是哪张卡"],
+    "expect": [{"primary": "查账户", "answer_has": "2 个"}]
+  },
+  {
+    "id": "I05",
+    "note": "作废：改主意不该进填单管线",
+    "turns": ["算了不转了"],
+    "expect": [{"primary": "作废本单", "cancelled": true}]
+  },
+  {
+    "id": "I06",
+    "note": "超范围：汇率，明确告知而不是硬答",
+    "turns": ["帮我查下今天的汇率"],
+    "expect": [{"primary": "超出能力", "answer_has": "只做转账"}]
+  },
+  {
+    "id": "I07",
+    "note": "超范围：余额，虽然含「查」也不能当查账户",
+    "turns": ["查一下这个账户的余额"],
+    "expect": [{"primary": "超出能力"}]
+  },
+  {
+    "id": "I08",
+    "note": "加急字段归一",
+    "turns": ["给张伟转八千，尾号 8901，货款，加急"],
+    "expect": [{"primary": "填单", "ready": true, "urgent": "是"}]
+  },
+  {
+    "id": "I09",
+    "note": "一句两意图：填单 + 查另一个人的尾号",
+    "turns": ["给张伟转八千，尾号 8901，货款，顺便查下李娜的尾号"],
+    "expect": [{"primary": "填单", "ready": true, "multi": true, "extras": ["query"]}]
+  },
+  {
+    "id": "I10",
+    "note": "一句两意图：填单 + 超范围问题，填单照常完成",
+    "turns": ["给张伟转八千，尾号 8901，运费，顺便问下今天汇率多少"],
+    "expect": [{"primary": "填单", "ready": true, "multi": true, "extras": ["unsupported"]}]
+  },
+  {
+    "id": "I11",
+    "note": "三轮回填：填单 → 查尾号 → 补尾号出单，上下文不能丢",
+    "turns": ["给王建国打三万二，货款", "顺便查下他尾号是多少", "尾号 8842"],
+    "expect": [
+      {"primary": "填单", "ready": false},
+      {"primary": "查账户", "answer_has": "8842"},
+      {"primary": "填单", "ready": true, "done": true, "amount": "32000.00"}
+    ]
+  },
+  {
+    "id": "I12",
+    "note": "多轮作废：作废后这一单不该再出单",
+    "turns": ["给李秀兰转两千，尾号 8842，运费", "算了不转了"],
+    "expect": [
+      {"primary": "填单", "ready": true},
+      {"primary": "作废本单", "cancelled": true}
+    ]
+  },
+  {
+    "id": "I13",
+    "note": "多轮改金额，省了字段名也要改对",
+    "turns": ["给张伟转五千，尾号 8901，货款", "金额改错了，改成八千五"],
+    "expect": [
+      {"primary": "填单", "ready": true, "amount": "5000.00"},
+      {"primary": "填单", "ready": true, "amount": "8500.00"}
+    ]
+  },
+  {
+    "id": "I14",
+    "note": "多轮改用途：不是货款，是运费",
+    "turns": ["给张伟转八千，尾号 8901，货款", "不是货款，是运费"],
+    "expect": [
+      {"primary": "填单", "purpose": "货款"},
+      {"primary": "填单", "ready": true, "purpose": "运费"}
+    ]
+  },
+  {
+    "id": "I15",
+    "note": "多轮改尾号：换成同一个人的另一张卡",
+    "turns": ["给陈美玲转八千，尾号 8901，货款", "尾号记错了，是 2233"],
+    "expect": [
+      {"primary": "填单"},
+      {"primary": "填单", "ready": true, "tail": "2233"}
+    ]
+  },
+  {
+    "id": "I16",
+    "note": "要出单但字段不齐，应退回补充而不是硬出",
+    "turns": ["给李娜转两千，运费", "就这样，出单"],
+    "expect": [
+      {"primary": "填单", "ready": false},
+      {"primary": "确认出单", "ready": false, "question_has": "收款人账号"}
+    ]
+  },
+  {
+    "id": "I17",
+    "note": "确认出单：字段齐了才放行",
+    "turns": ["给李秀兰转两千，尾号 8842，运费", "就这样，出单"],
+    "expect": [
+      {"primary": "填单", "ready": true},
+      {"primary": "确认出单", "ready": true, "done": true}
+    ]
+  },
+  {
+    "id": "I18",
+    "note": "改卡但户名没跟着改，校验必须拦住这条矛盾",
+    "turns": ["给吴涛打十五万，尾号 6778，货款", "他的尾号改成 6770"],
+    "expect": [
+      {"primary": "填单", "ready": true, "tail": "6778"},
+      {"primary": "填单", "ready": false, "issue_has": "不一致"}
+    ]
+  },
+  {
+    "id": "I19",
+    "note": "没收听到金额，应追问金额",
+    "turns": ["给张伟转，尾号 8901，货款"],
+    "expect": [{"primary": "填单", "ready": false, "question_has": "金额"}]
+  },
+  {
+    "id": "I20",
+    "note": "撞号且没报户名，列候选让人选，不许自己挑一个",
+    "turns": ["转三千，尾号 8842，货款"],
+    "expect": [{"primary": "填单", "ready": false, "question_has": "要转给哪一位"}]
+  }
+]

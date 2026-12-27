@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,15 +29,17 @@ MAX_TURNS = 8
 
 
 class App:
-    def __init__(self, brain: Brain, book: AccountBook, batch_workers: int = 8):
+    def __init__(self, brain: Brain, book: AccountBook, batch_workers: int = 8,
+                 double_check: bool = False):
         self.brain = brain
         self.book = book
-        self.runtime = AgentRuntime(brain, book)
+        self.runtime = AgentRuntime(brain, book, double_check=double_check)
+        self.double_check = double_check
         self.sessions = SessionStore()
         self.pool = ThreadPoolExecutor(max_workers=batch_workers)
 
     def fill(self, text: str, ctx: dict | None = None, sid: str | None = None) -> dict:
-        """单笔填单。带 session_id 时走多轮：追问 → 补充 → 出单/改单。"""
+        """单笔填单。带 session_id 时走多轮：追问 → 补充 → 出单/改单/作废。"""
         text = (text or "").strip()
         if not text:
             return {"input": "", "error": "口述内容为空", "ready": False, "done": False}
@@ -50,21 +53,39 @@ class App:
             return {"input": text, "error": f"同一单超过 {MAX_TURNS} 轮仍未补齐，已结束，请重新开单",
                     "ready": False, "done": False, "session_id": sid}
         merged = SessionStore.merged_text(st)
-        out = self._safe_fill(merged, ctx, known=st.get("known") or {}, turn=st["turns"])
+        out = self._safe_fill(merged, ctx, known=st.get("known") or {}, turn=st["turns"],
+                              route_text=text, pending=st.get("pending"))
         out["session_id"] = sid
         out["turn"] = st["turns"]
+        # 作废：会话直接结束，别再让下一句接在这张作废的单上
+        if out.get("cancelled"):
+            self.sessions.drop(sid)
+            out["done"] = True
+            return out
         out["done"] = bool(out.get("ready")) and not out.get("error")
         # 出单后仍保留会话：柜面最常见的是"金额说错了，改一下"，
         # 保留才能带着已确认字段继续纠正；要开新单由调用方换一个 session_id。
-        st["known"] = {k: v for k, v in (out.get("document") or {}).items() if v}
+        # 只有真的产出了单据才更新已确认字段：
+        # 中途问一句"他尾号多少"走的是快路径，不能把这一单的进度冲掉。
+        if out.get("document"):
+            st["known"] = {k: v for k, v in out["document"].items() if v}
+        # 抛给用户的选择题要存下来，下一轮才认得出"王建国""拆两笔"是在回答它
+        if out.get("options"):
+            st["pending"] = {"kind": out.get("decision") or "", "options": out["options"],
+                             "question": out.get("question") or ""}
+        else:
+            st.pop("pending", None)
         st["status"] = "done" if out["done"] else "need_info"
         self.sessions.put(sid, st)
         return out
 
     def _safe_fill(self, text: str, ctx: dict | None = None,
-                   known: dict | None = None, turn: int = 1) -> dict:
+                   known: dict | None = None, turn: int = 1,
+                   route_text: str | None = None,
+                   pending: dict | None = None) -> dict:
         try:
-            return self.runtime.fill(text, ctx or self.book.payer_context, known=known, turn=turn)
+            return self.runtime.fill(text, ctx or self.book.payer_context, known=known,
+                                     turn=turn, route_text=route_text, pending=pending)
         except ModelError as exc:
             return {"input": text, "error": str(exc), "ready": False,
                     "mode": "mock" if self.brain.mock else "model"}
@@ -137,7 +158,10 @@ def make_handler(app: App):
                     "ok": True,
                     "mode": "mock" if app.brain.mock else "model",
                     "model": app.brain.model,
-                    "upstream": app.brain.base_url,
+                    "upstream": app.brain.endpoint(),
+                    "authed": bool(app.brain.api_key),
+                    "no_thinking": app.brain.no_thinking,
+                    "double_check": app.double_check,
                     "agent": AGENT_VERSION,
                     "tools": app.runtime.tools.names(),
                     "fields": [{"key": k, "label": cn, "required": req} for k, cn, req in FIELDS_VIEW],
@@ -181,16 +205,24 @@ def main(argv=None):
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--mock", action="store_true", help="规则替身模式，无需 GPU，用于开发自测")
-    ap.add_argument("--base-url", default="http://127.0.0.1:30000", help="SGLang OpenAI 兼容入口")
-    ap.add_argument("--model", default="qwen4-35b", help="与 SGLang 服务一致的模型名")
+    ap.add_argument("--base-url", default="http://127.0.0.1:30000", help="SGLang 或 OpenAI 兼容入口")
+    ap.add_argument("--model", default="qwen4-35b", help="与推理服务一致的模型名")
+    ap.add_argument("--api-key", default=os.environ.get("D2S_API_KEY") or None,
+                    help="云端兼容接口的 key；也可用环境变量 D2S_API_KEY，避免写进命令行历史")
+    ap.add_argument("--no-thinking", action="store_true",
+                    help="关闭思考型模型的推理段（云端 Qwen 走这个）")
     ap.add_argument("--accounts", default=None, help="账户表路径")
     ap.add_argument("--batch-workers", type=int, default=8)
+    ap.add_argument("--double-check", action="store_true",
+                    help="复核时额外做一次独立重听（多一次模型调用，延迟约翻倍）")
     args = ap.parse_args(argv)
 
     book = AccountBook(Path(args.accounts) if args.accounts else None)
     brain = Brain(args.base_url, args.model, mock=args.mock,
-                  names=[a["name"] for a in book.accounts])
-    app = App(brain, book, batch_workers=args.batch_workers)
+                  names=[a["name"] for a in book.accounts],
+                  api_key=args.api_key, no_thinking=args.no_thinking)
+    app = App(brain, book, batch_workers=args.batch_workers,
+              double_check=args.double_check)
 
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(app))
     mode = "MOCK（规则替身，仅开发自测）" if args.mock else f"MODEL（上游 {args.base_url}）"

@@ -8,8 +8,13 @@
 
 设计约束（和 fields.py 的分工）：
 - 业务规则只在 fields.postprocess 里实现一次，工具层不复制规则；
-- 工具负责"查询/校验/出单"，状态机负责"下一步做什么"；
+- 工具负责"抽取/查询/校验/出单"，状态机负责"下一步做什么"；
 - 每一步都留 trace，demo 与排障都靠它，评审也能看到决策过程。
+
+编排顺序（v0.2 起）：
+    意图路由 → 附加意图 → 主意图分派
+      ├─ 非填单（作废/确认/查账户/超范围）→ 快路径，一次模型调用都不花
+      └─ 填单 → 感知 → 尾号兜底 → 查账户 → 校金额 → 限额 → 出单 → 复核
 """
 
 from __future__ import annotations
@@ -19,9 +24,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import fields
+from . import checker, decide, fields, intent
 
-AGENT_VERSION = "dict2slip-agent/0.1"
+AGENT_VERSION = "dict2slip-agent/0.2"
 
 # 多轮时可以从上一轮继承的字段：只有柜员口述出来的那些。
 # amount_cn 是从金额派生的，payer_* 是业务上下文，都不能当"上一轮记忆"往下传。
@@ -76,6 +81,25 @@ def _digits(s: str) -> str:
     return "".join(ch for ch in str(s or "") if ch.isdigit())
 
 
+def _clip(s: str, n: int = 60) -> str:
+    s = str(s or "")
+    return s[:n] + ("…" if len(s) > n else "")
+
+
+def _step(trace: list, name: str, tool: str, args: dict, result: Any,
+          ms: int, note: str = "") -> None:
+    """所有步骤统一走这里，保证 trace 字段整齐、前端能直接渲染。"""
+    trace.append({
+        "step": len(trace) + 1,
+        "stage": name,
+        "tool": tool,
+        "args": args,
+        "result": result,
+        "note": note,
+        "ms": ms,
+    })
+
+
 def mask(account: str) -> str:
     """卡号一律打码再进 trace，避免演示时把整串号写进日志。"""
     no = str(account or "")
@@ -85,16 +109,28 @@ def mask(account: str) -> str:
 
 
 class AgentRuntime:
-    """一单的完整编排：感知 → 查账户 → 校金额 → 限额 → 出单 → 追问/放行。"""
+    """一单的完整编排：路由 → 感知 → 查账户 → 校金额 → 限额 → 出单 → 复核。"""
 
-    def __init__(self, brain, book):
+    def __init__(self, brain, book, double_check: bool = False):
         self.brain = brain
         self.book = book
+        self.double_check = double_check
         self.tools = ToolRegistry()
         self._register_tools()
 
     # ---------------------------------------------------------- 工具注册
     def _register_tools(self) -> None:
+        self.tools.register(Tool(
+            name="extract_tail",
+            description="用正则从口述原文里抽收款账号尾号。账号是最贵的字段，交给确定性抽取，模型只报语义字段。",
+            args_schema={
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "柜员口述原文"}},
+                "required": ["text"],
+                "additionalProperties": False,
+            },
+            fn=self._tool_extract_tail,
+        ))
         self.tools.register(Tool(
             name="lookup_account",
             description="按完整账号或尾号查本地账户表，尾号撞号时用口述户名二次消歧。返回命中数与被打码的候选。",
@@ -144,6 +180,10 @@ class AgentRuntime:
         ))
 
     # ---------------------------------------------------------- 工具实现
+    def _tool_extract_tail(self, text: str) -> dict:
+        tail = fields.extract_tail(text)
+        return {"tail": tail, "found": bool(tail)}
+
     def _tool_lookup_account(self, query: str, name: str = "") -> dict:
         hits = self.book.resolve(query, name)
         out = {
@@ -178,26 +218,211 @@ class AgentRuntime:
     def _tool_emit_voucher(self, doc: dict) -> dict:
         return fields.postprocess(doc, self.book)
 
+    # ---------------------------------------------------------- 附加意图
+    def _run_extra(self, item: dict, known: dict) -> dict:
+        """执行一个附加意图（查账户 / 超范围）。查账户走本地表，不调模型。"""
+        kind = item.get("kind")
+        seg = item.get("text", "")
+        if kind == intent.UNSUPPORTED:
+            return {"kind": "unsupported", "text": seg,
+                    "answer": "这项业务不在本系统范围（只做转账填单）。"}
+
+        q = intent.query_target(seg)
+        name = known.get("payee_name") or ""
+        if not q:
+            for acct in self.book.accounts:
+                if acct.get("name") and acct["name"] in seg:
+                    name = acct["name"]
+                    break
+        if q:
+            hits = self.book.resolve(q, name)
+        elif name:
+            hits = [a for a in self.book.accounts if a.get("name") == name]
+        else:
+            return {"kind": "query", "text": seg, "hits": 0,
+                    "answer": "没听清要查哪张卡，请说户名或尾号。"}
+
+        if not hits:
+            return {"kind": "query", "text": seg, "hits": 0,
+                    "answer": "账户表里没有对得上的账户，请核对户名或尾号。"}
+        if len(hits) > 1:
+            cands = "、".join(f"{h['name']}（{h['bank']} 尾号{h['account'][-4:]}）" for h in hits)
+            return {"kind": "query", "text": seg, "hits": len(hits),
+                    "answer": f"查到 {len(hits)} 个：{cands}，请确认是哪一个。"}
+        h = hits[0]
+        return {"kind": "query", "text": seg, "hits": 1,
+                "account_masked": mask(h["account"]),
+                "answer": f"{h['name']}，{h['bank']}，尾号 {h['account'][-4:]}。"}
+
+    # ---------------------------------------------------------- 复核
+    def _review(self, doc: dict, text: str, trace: list, skip=()) -> dict:
+        """复核：出处核对 + 可选独立重听。不通过就把单据降级成待人工确认。"""
+        t = time.time()
+        rev = checker.review(doc["document"], text, self.book,
+                             brain=self.brain, double_check=self.double_check, skip=skip)
+        ms = int((time.time() - t) * 1000)
+        errs = [f for f in rev["findings"] if f["level"] == "error"]
+        if rev["double_check"]:
+            note = "复核通过（出处核对 + 独立重听）" if rev["passed"] else _clip(errs[0]["message"] if errs else "有疑点")
+        elif rev.get("recheck_error"):
+            note = "复核通过（仅出处核对，重听未跑成）"
+        else:
+            note = "复核通过（出处核对）" if rev["passed"] else _clip(errs[0]["message"] if errs else "有疑点")
+        _step(trace, "review", "checker_review",
+              {"double_check": self.double_check},
+              {"passed": rev["passed"], "blocked": rev["blocked"],
+               "findings": len(rev["findings"]), "checked": rev["checked"],
+               "double_check": rev["double_check"]},
+              ms, note=note)
+        if not rev["passed"]:
+            doc = dict(doc)
+            doc["issues"] = list(doc["issues"]) + rev["findings"]
+            doc["ready"] = False
+            if errs:
+                doc["question"] = errs[0]["message"]
+        doc["review"] = rev
+        return doc
+
+    # ---------------------------------------------------------- 快路径
+    def _fast(self, primary: str, text: str, routed: dict, extras: list,
+              known: dict, trace: list, started: float) -> dict:
+        """作废/确认/查账户/超范围：不需要抽取，直接给结论。"""
+        out = {
+            "input": text,
+            "intent": routed,
+            "extras": extras,
+            "document": None,
+            "issues": [],
+            "missing": [],
+            "question": "",
+            "ready": False,
+            "done": False,
+            "cancelled": False,
+            "answered": False,
+            "mode": "rule",
+            "turn": 1,
+            "trace": trace,
+            "agent": AGENT_VERSION,
+            "tools": self.tools.names(),
+        }
+        t = time.time()
+        if primary == intent.CANCEL:
+            out["cancelled"] = True
+            out["answered"] = True
+            out["answer"] = "已作废本单，没有出单。要重新办请重新说一遍转账信息。"
+            note = "用户改主意，直接作废，不调模型"
+        elif primary == intent.QUERY:
+            hit = next((e for e in extras if e.get("kind") == "query"), None)
+            if hit is None:
+                hit = self._run_extra({"kind": "query", "text": text}, known)
+            out["extras"] = extras or [hit]
+            out["answer"] = hit.get("answer") or "没听清要查哪张卡。"
+            out["answered"] = True
+            note = "查账户走本地账户表，不调模型"
+        elif primary == intent.UNSUPPORTED:
+            out["answer"] = "这个系统只做转账填单，利率、余额、挂失这类业务请走对应系统。"
+            out["answered"] = True
+            note = "超出能力范围，明确告知而不是硬答"
+        else:  # CONFIRM
+            if not known:
+                out["answer"] = "这一单还没听到转账信息，请先说给谁转、转多少。"
+                note = "无已确认字段，只能追问"
+            else:
+                doc = fields.postprocess(dict(known), self.book)
+                if not doc["ready"]:
+                    out.update({"document": doc["document"], "issues": doc["issues"],
+                                "missing": doc["missing"], "question": doc["question"]})
+                    out["answer"] = doc["question"] or "单据还不齐，补齐后才能出单。"
+                    note = "确认前发现字段不齐，退回补充"
+                else:
+                    doc = self._review(doc, text, trace)
+                    out.update({
+                        "document": doc["document"], "issues": doc["issues"],
+                        "ready": doc["ready"], "done": doc["ready"],
+                        "question": doc["question"], "review": doc.get("review"),
+                    })
+                    out["answer"] = "已确认出单。" if doc["ready"] else "复核有疑点，暂不放行。"
+                    note = "用已确认字段出单，并过复核"
+        _step(trace, "dispatch", "intent_dispatch",
+              {"primary": routed.get("primary_label", primary)},
+              {"answer": _clip(out["answer"], 40)},
+              int((time.time() - t) * 1000), note=note)
+        out["latency_ms"] = int((time.time() - started) * 1000)
+        out["model_latency_ms"] = 0
+        return out
+
     # ---------------------------------------------------------- 编排
     def fill(self, text: str, ctx: dict | None = None,
-             known: dict | None = None, turn: int = 1) -> dict:
+             known: dict | None = None, turn: int = 1,
+             route_text: str | None = None, pending: dict | None = None) -> dict:
+        """text 是这一单的完整上下文（多轮时为历史拼接），route_text 是本轮新说的那句。
+
+        两者必须分开：意图只该判"这一句在干什么"。否则第二轮说"就这样，出单"，
+        整段历史里那句"给李娜转两千"会被一起判成填单，确认动作永远不生效。
+
+        pending 是上一轮抛给用户的选择题（撞号选谁、矛盾按谁、超限怎么拆）。
+        """
         started = time.time()
         trace: list[dict] = []
+        ctx = ctx or self.book.payer_context
+        known = dict(known or {})
+        said = route_text if route_text is not None else text
 
-        def step(name: str, tool: str, args: dict, result: Any, ms: int, note: str = "") -> None:
-            trace.append({
-                "step": len(trace) + 1,
-                "stage": name,
-                "tool": tool,
-                "args": args,
-                "result": result,
-                "note": note,
-                "ms": ms,
-            })
-
-        # 1) 感知：模型（或 mock 规则替身）把口述变成字段
+        # 0) 意图路由：只判本轮这句话，规则判定，不花一次模型调用
         t = time.time()
-        got = self.brain.extract(text, ctx or self.book.payer_context, known)
+        routed = intent.route(said, known)
+        _step(trace, "route", "intent_route",
+              {"text": _clip(said)},
+              {"primary": routed["primary_label"], "kinds": routed["labels"]},
+              int((time.time() - t) * 1000),
+              note=("多意图：" + "＋".join(routed["labels"])) if routed["multi"] else "单意图")
+
+        # 0.1) 附加意图当场执行：查账户不依赖模型，别让它等填单
+        extras = [self._run_extra(item, known) for item in routed["extras"]]
+
+        # 0.2) 上一轮问过"选哪个"，先看这一句是不是在回答那个问题。
+        #      是的话就把选择合进已知字段，这一单接着办，不用人重新报一遍。
+        chosen = decide.resolve(said, pending) if pending else None
+        locks: dict[str, str] = {}
+        if chosen:
+            applied = chosen.get("apply") or {}
+            if applied.get("split"):
+                return self._split_result(text, known, applied["split"], routed,
+                                          extras, trace, started, chosen)
+            if applied.get("payee_name"):
+                known["payee_name"] = applied["payee_name"]
+            if applied.get("clear_account"):
+                known["payee_account"] = ""
+            elif applied.get("payee_account"):
+                known["payee_account"] = applied["payee_account"]
+            # 人刚刚亲口定下的字段，历史里那句旧话不能再把它改回去：
+            # "转给吴涛"之后，上下文里"给王建国打十五万"还在，会把它重新抽成王建国。
+            # 选"我另报卡号"时锁的是空值——旧卡号必须真的从这一单里拿掉。
+            for k in ("payee_name", "payee_account"):
+                if applied.get(k):
+                    locks[k] = applied[k]
+            if applied.get("clear_account"):
+                locks["payee_account"] = ""
+            shown = {k: (mask(v) if k == "payee_account" and v else v) for k, v in applied.items()}
+            _step(trace, "decision", "apply_choice", {"chosen": chosen.get("id")},
+                  {"applied": shown, "label": chosen.get("label")},
+                  0, note=f"按「{chosen.get('label')}」继续办这一单")
+
+        # 1) 主意图不是填单：快路径
+        if routed["primary"] != intent.FILL:
+            return self._fast(routed["primary"], text, routed, extras, known, trace, started)
+
+        # 2) 填单主管线。抽取要看完整上下文；改写句作为补充指令追加在后面，
+        #    让"改成八千五"这种省略句在模型眼里也是一句完整命令。
+        extract_text = text
+        rewritten = [i["rewritten"] for i in routed["intents"]
+                     if i["kind"] == intent.MODIFY and i["rewritten"] and i["rewritten"] != i["text"]]
+        if rewritten:
+            extract_text = text + "\n（柜员本轮要改的：" + "；".join(rewritten) + "）"
+
+        # 2.1) 感知：模型（或 mock 规则替身）把口述变成字段
+        t = time.time()
+        got = self.brain.extract(extract_text, ctx, known)
         raw = dict(got.get("raw") or {})
         # mock 替身不读提示词，多轮时得手动把上一轮已确认的字段补到空位上，
         # 否则第二轮只会看到本轮这一小段口述。模型模式下这件事由提示词完成。
@@ -207,15 +432,52 @@ class AgentRuntime:
             for key in CARRY_FIELDS:
                 if known.get(key) and not raw.get(key):
                     raw[key] = known[key]
-        step("perceive", "model_extract",
-             {"turn": turn, "text": text[:60] + ("…" if len(text) > 60 else "")},
-             {"fields_filled": [k for k, v in raw.items() if v]},
-             int((time.time() - t) * 1000),
-             note="mock 模式为规则替身，非模型能力")
+        _step(trace, "perceive", "model_extract",
+              {"turn": turn, "text": _clip(extract_text)},
+              {"fields_filled": [k for k, v in raw.items() if v]},
+              int((time.time() - t) * 1000),
+              note="规则替身抽取（非模型能力）" if got.get("mode") == "mock" else "模型抽取")
 
-        # 2) 查账户：只信听见的数字，补全留在本地
+        # 2.2) 尾号兜底：账号交给正则，不信模型"听"出来的数字。
+        #      只看本轮这一句：历史里的旧尾号会跟新报的撞车，取哪句都可能是错的那句。
+        t = time.time()
+        got_tail = self.tools.call("extract_tail", text=said)
+        model_tail = _digits(raw.get("payee_account", ""))
+        changed = False
+        if got_tail["tail"]:
+            if not model_tail:
+                raw["payee_account"] = got_tail["tail"]
+                changed = True
+                note = "模型没抽到，按原文尾号补上"
+            elif not fields.same_account(model_tail, got_tail["tail"]):
+                raw["payee_account"] = got_tail["tail"]
+                changed = True
+                note = f"模型给 {model_tail}，原文是 {got_tail['tail']}，以原文为准"
+            else:
+                note = "模型与原文一致"
+        else:
+            note = "原文没有尾号说法，沿用模型结果"
+        _step(trace, "extract_tail", "extract_tail",
+              {"text": _clip(extract_text)},
+              {"tail": got_tail["tail"], "model": model_tail, "corrected": changed},
+              int((time.time() - t) * 1000), note=note)
+
+        # 2.3) 锁回人刚定下的字段：上下文里旧的那句话还在，模型下一轮会照它再抽一遍，
+        #      不锁的话"转给吴涛"会被"给王建国打十五万"重新盖回去。
+        for key, val in locks.items():
+            if raw.get(key) != val:
+                raw[key] = val
+                _step(trace, "decision", "lock_field", {"field": key},
+                      {"locked": bool(val)}, 0,
+                      note=f"{fields.LABEL.get(key, key)}按上一轮的选择"
+                           + ("锁定，不再受旧话影响" if val else "清空，等柜员重新报"))
+
+        # 3) 查账户：只信听见的数字，补全留在本地
         tail = _digits(raw.get("payee_account", ""))
+        acct_hits: list[dict] = []
         if tail:
+            # 不带户名先查一遍：撞号和"户名对不上"都要靠这份原始候选才看得出来
+            acct_hits = self.book.resolve(tail)
             t = time.time()
             got_acct = self.tools.call("lookup_account", query=tail, name=raw.get("payee_name", ""))
             note = "唯一命中，补全账号" if got_acct["unique"] else (
@@ -228,51 +490,123 @@ class AgentRuntime:
                            if got_acct["unique"] else None),
                 "candidates": got_acct["candidates"],
             }
-            step("resolve_account", "lookup_account", {"query": tail}, shown,
-                 int((time.time() - t) * 1000), note=note)
+            _step(trace, "resolve_account", "lookup_account", {"query": tail}, shown,
+                  int((time.time() - t) * 1000), note=note)
             if got_acct["unique"]:
                 raw["payee_account"] = got_acct["unique"]["account"]
                 if not raw.get("payee_name"):
                     raw["payee_name"] = got_acct["unique"]["name"]
 
-        # 3) 校金额：解析 + 大写，必须大小写一致
+        # 4) 校金额：解析 + 大写，必须大小写一致
         if raw.get("amount"):
             t = time.time()
             got_amt = self.tools.call("validate_amount", raw=raw["amount"])
-            step("normalize_amount", "validate_amount", {"raw": raw["amount"]}, got_amt,
-                 int((time.time() - t) * 1000),
-                 note="解析成功" if got_amt["ok"] else "金额无法识别，交给后处理报错")
+            _step(trace, "normalize_amount", "validate_amount", {"raw": raw["amount"]}, got_amt,
+                  int((time.time() - t) * 1000),
+                  note="解析成功" if got_amt["ok"] else "金额无法识别，交给后处理报错")
             if got_amt["ok"]:
                 raw["amount"] = got_amt["value"]
                 if not raw.get("amount_cn"):
                     raw["amount_cn"] = got_amt["cn"]
 
-        # 4) 限额：超了就不许放行
+        # 5) 限额：超了就不许放行
         if raw.get("amount"):
             t = time.time()
             got_lim = self.tools.call("check_limit", amount=raw["amount"])
-            step("limit_check", "check_limit", {"amount": raw["amount"]},
-                 {"within_limit": got_lim["within_limit"], "limit": got_lim["limit"]},
-                 int((time.time() - t) * 1000),
-                 note="未超限" if got_lim["within_limit"] else "超单笔限额，需大额审批")
+            _step(trace, "limit_check", "check_limit", {"amount": raw["amount"]},
+                  {"within_limit": got_lim["within_limit"], "limit": got_lim["limit"]},
+                  int((time.time() - t) * 1000),
+                  note="未超限" if got_lim["within_limit"] else "超单笔限额，需大额审批")
 
-        # 5) 出单：业务规则全部在 fields.postprocess
+        # 6) 出单：业务规则全部在 fields.postprocess
         t = time.time()
         doc = self.tools.call("emit_voucher", doc=raw)
-        step("compose", "emit_voucher",
-             {"ready": doc["ready"], "missing": doc["missing"], "issues": len(doc["issues"])},
-             {"ready": doc["ready"], "question": doc["question"]},
-             int((time.time() - t) * 1000),
-             note="可落单" if doc["ready"] else "待补充/待人工确认")
+        _step(trace, "compose", "emit_voucher",
+              {"ready": doc["ready"], "missing": doc["missing"], "issues": len(doc["issues"])},
+              {"ready": doc["ready"], "question": doc["question"]},
+              int((time.time() - t) * 1000),
+              note="可落单" if doc["ready"] else "待补充/待人工确认")
+
+        # 7) 复核：另一双眼睛看这张单（出处核对 + 可选独立重听）
+        #    出处核对只认柜员原话，不认改写句——改写是我们自己的加工，不能当证据。
+        doc = self._review(doc, text, trace)
+
+        # 8) 决策：撞号选谁、户名与卡矛盾、超限怎么拆。
+        #    这一步放在最后，因为它用的是"这一单现在到底长什么样"的结论。
+        decision = self._decide(raw, tail, acct_hits)
+        if decision:
+            doc = dict(doc)
+            doc["ready"] = False
+            doc["done"] = False
+            doc["question"] = decision["question"]
+            doc["options"] = decision["options"]
+            doc["decision"] = decision["kind"]
+            _step(trace, "decide", "decision_check",
+                  {"kind": decision["kind"]},
+                  {"options": len(decision["options"])},
+                  0, note=_clip(decision["question"], 46))
 
         out = dict(doc)
         out.update({
             "input": text,
+            "intent": routed,
+            "extras": extras,
             "raw": raw,
             "turn": turn,
+            "cancelled": False,
+            "options": doc.get("options") or [],
+            "decision": doc.get("decision") or "",
             "latency_ms": int((time.time() - started) * 1000),
             "model_latency_ms": got.get("latency_ms", 0),
             "mode": got.get("mode", "model"),
+            "agent": AGENT_VERSION,
+            "tools": self.tools.names(),
+            "trace": trace,
+        })
+        return out
+
+    # ---------------------------------------------------------- 决策与拆单
+    def _decide(self, raw: dict, tail: str, acct_hits: list[dict]) -> dict:
+        """只把"人必须拿主意"的情况交给 decide.check，其余不打扰。"""
+        name = raw.get("payee_name") or ""
+        if len(acct_hits) == 1:
+            hits = acct_hits                     # 唯一命中，但户名可能对不上
+        elif len(acct_hits) > 1 and name not in {h["name"] for h in acct_hits}:
+            hits = acct_hits                     # 撞号且户名解不出来，必须让人选
+        else:
+            hits = []                            # 户名能消歧，或不涉及账户
+        return decide.check({**raw, "_tail": tail}, self.book, hits)
+
+    def _split_result(self, text: str, known: dict, parts: list,
+                      routed: dict, extras: list, trace: list,
+                      started: float, chosen: dict) -> dict:
+        """超限拆两笔：同一收款人、同一用途，金额拆开，各自过一遍后处理与复核。"""
+        docs = []
+        for part in parts:
+            one = dict(known)
+            one["amount"] = f"{float(part):.2f}"
+            one["amount_cn"] = ""
+            pr = fields.postprocess(one, self.book)
+            pr = self._review(pr, text, trace, skip=("amount",))
+            docs.append(pr)
+        ready = all(d["ready"] for d in docs)
+        _step(trace, "split", "apply_choice",
+              {"parts": [f"{float(p):.2f}" for p in parts]},
+              {"docs": len(docs), "ready": ready},
+              0, note=f"按「{chosen.get('label')}」拆成 {len(docs)} 笔")
+        out = dict(docs[0]) if docs else {}
+        out.update({
+            "input": text,
+            "intent": routed,
+            "extras": extras,
+            "documents": docs,
+            "turn": 1,
+            "cancelled": False,
+            "options": [],
+            "decision": "",
+            "latency_ms": int((time.time() - started) * 1000),
+            "model_latency_ms": 0,
+            "mode": "rule",
             "agent": AGENT_VERSION,
             "tools": self.tools.names(),
             "trace": trace,

@@ -22,13 +22,36 @@ class ModelError(RuntimeError):
 
 class Brain:
     def __init__(self, base_url: str, model: str, mock: bool = False,
-                 timeout: float = 120.0, names: list[str] | None = None):
+                 timeout: float = 120.0, names: list[str] | None = None,
+                 api_key: str | None = None, no_thinking: bool = False,
+                 max_tokens: int = 600):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.mock = mock
         self.timeout = timeout
         self.names = names or []
+        self.api_key = (api_key or "").strip() or None
+        # 思考型模型（Qwen 系列的 -thinking / 云端 MaaS）默认会先吐一大段推理，
+        # 填单这种结构化抽取用不上，还白白拉长延迟、吃掉 max_tokens。
+        self.no_thinking = no_thinking
+        self.max_tokens = max_tokens
         self._schema_ok: bool | None = None  # None=未探测, True/False=后端是否吃 json_schema
+
+    # ------------------------------------------------------------ 端点与鉴权
+    def endpoint(self) -> str:
+        """兼容三种写法：带 /chat/completions 的完整地址、以 /v1 结尾、只给 host:port。"""
+        b = self.base_url
+        if b.endswith("/chat/completions"):
+            return b
+        if b.endswith("/v1"):
+            return b + "/chat/completions"
+        return b + "/v1/chat/completions"
+
+    def _headers(self) -> dict:
+        h = {"Content-Type": "application/json"}
+        if self.api_key:
+            h["Authorization"] = f"Bearer {self.api_key}"
+        return h
 
     # ------------------------------------------------------------ 对外
     def extract(self, text: str, ctx: dict | None = None, known: dict | None = None) -> dict:
@@ -58,8 +81,8 @@ class Brain:
         raise ModelError(f"模型调用失败：{last_err}")
 
     # ------------------------------------------------------------ 内部
-    def _chat(self, prompt: str, strict: bool = True) -> str:
-        payload = {
+    def _payload(self, prompt: str) -> dict:
+        p = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": fields.SYSTEM_PROMPT},
@@ -67,17 +90,23 @@ class Brain:
             ],
             "temperature": 0,
             "top_p": 1,
-            "max_tokens": 400,
+            "max_tokens": self.max_tokens,
         }
+        if self.no_thinking:
+            p["enable_thinking"] = False
+        return p
+
+    def _chat(self, prompt: str, strict: bool = True) -> str:
+        payload = self._payload(prompt)
         if strict and self._schema_ok is not False:
             payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "transfer_slip", "schema": fields.JSON_SCHEMA},
             }
         req = urllib.request.Request(
-            f"{self.base_url}/v1/chat/completions",
+            self.endpoint(),
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=self._headers(),
             method="POST",
         )
         try:
@@ -88,23 +117,82 @@ class Brain:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "ignore")[:300]
             # 后端不支持 response_format 时，记下来，本次直接退到纯提示
-            if exc.code in (400, 422) and strict:
+            if exc.code in (400, 422) and strict and "response_format" in payload:
                 self._schema_ok = False
                 payload.pop("response_format", None)
                 return self._chat_plain(payload)
             raise ModelError(f"HTTP {exc.code}: {detail}") from exc
-        return body["choices"][0]["message"]["content"]
+        return _content_of(body)
+
+    def chat_json(self, system: str, prompt: str, schema: dict,
+                  name: str = "out", max_tokens: int | None = None) -> dict:
+        """通用结构化调用：给复核员这类"非填单"角色用，复用同一套端点与鉴权。
+
+        和 extract() 的区别只有提示词与 schema：填单与复核是两位岗，
+        各用各的规则，但没必要各写一套 HTTP 代码。
+        """
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0,
+            "top_p": 1,
+            "max_tokens": max_tokens or self.max_tokens,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": name, "schema": schema},
+            },
+        }
+        if self.no_thinking:
+            payload["enable_thinking"] = False
+        req = urllib.request.Request(
+            self.endpoint(),
+            data=json.dumps(payload).encode("utf-8"),
+            headers=self._headers(),
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "ignore")[:300]
+            raise ModelError(f"HTTP {exc.code}: {detail}") from exc
+        return _loads_json(_content_of(body))
 
     def _chat_plain(self, payload: dict) -> str:
         req = urllib.request.Request(
-            f"{self.base_url}/v1/chat/completions",
+            self.endpoint(),
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=self._headers(),
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-        return body["choices"][0]["message"]["content"]
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "ignore")[:300]
+            raise ModelError(f"HTTP {exc.code}: {detail}") from exc
+        return _content_of(body)
+
+
+def _content_of(body: dict) -> str:
+    """从响应里取正文；思考型模型把内容放在 reasoning_content，正文可能为空。
+
+    这里的报错要能直接指向病因：是真没内容，还是 max_tokens 被思考吃光了。
+    """
+    choice = (body.get("choices") or [{}])[0]
+    msg = choice.get("message") or {}
+    content = (msg.get("content") or "").strip()
+    if content:
+        return content
+    finish = choice.get("finish_reason")
+    if msg.get("reasoning_content"):
+        raise ModelError(
+            f"模型只输出了思考内容，正文为空（finish_reason={finish}）。"
+            "请调大 max_tokens 或开启 no_thinking")
+    raise ModelError(f"模型返回空内容（finish_reason={finish}）")
 
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)

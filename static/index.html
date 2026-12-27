@@ -87,6 +87,48 @@
   .summary b{color:var(--ink)}
   footer{max-width:1180px;margin:0 auto 40px;padding:0 20px;font-size:12px;color:#8798a6;line-height:1.8}
   code{background:#f2f5f8;padding:1px 5px;border-radius:4px;font-size:12px}
+  /* 意图条：让"这句话被理解成什么"直接可见，而不是藏在 trace 里 */
+  .ib{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;
+      padding:8px 10px;background:#f7f9fb;border:1px solid #e3e9ef;border-radius:8px}
+  .ib .lead{font-size:12px;color:#8798a6;margin-right:2px}
+  .ib .chip{font-size:12px;padding:3px 8px;border-radius:999px;background:#e9eef4;color:#31465b;
+      border:1px solid #d8e1ea;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ib .chip.query{background:#eaf3fd;border-color:#cfe2f7;color:#14416e}
+  .ib .chip.cancel{background:#fdf0ef;border-color:#f6d5d2;color:#b3261e}
+  .ib .chip.confirm{background:#eef8f3;border-color:#c6e5d7;color:#1c6b4a}
+  .ib .chip.unsupported{background:#fbf3e6;border-color:#f0dfc0;color:#8a5b13}
+  .ib .rw{flex-basis:100%;font-size:12px;color:#5a6b7b;margin-top:2px}
+  .ib .rw b{color:#31465b}
+  .answer{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid #e3e9ef;
+      border-left:3px solid #2f6fd0;border-radius:8px;font-size:14px;line-height:1.7}
+  .xrow{margin-top:8px;font-size:13px;color:#31465b}
+  .xrow .k{color:#8798a6;margin-right:6px}
+  /* 让我拿主意：Agent 不许自己替他拍板，就把选项摆出来让人点 */
+  .optbox{margin-top:12px;padding:12px 14px;background:#eef5fd;border:1px solid #cfe2f7;
+      border-radius:8px;display:flex;flex-direction:column;gap:8px}
+  .optbox .lead{font-size:12px;color:#3c6a99;letter-spacing:.5px}
+  .optbox .q{font-size:14px;line-height:1.7;color:#14416e}
+  .optbox .ops{display:flex;flex-wrap:wrap;gap:8px}
+  .optbtn{background:#fff;color:#14416e;border:1px solid #b9d4ef;border-radius:8px;
+      padding:8px 14px;font-size:13px;text-align:left}
+  .optbtn:hover{border-color:var(--accent);background:#f5faff}
+  .splitTag{font-size:12px;color:#8a5b13;background:#fbf3e6;border:1px solid #f0dfc0;
+      border-radius:6px;padding:3px 8px;display:inline-block;margin:14px 0 6px}
+  /* 对话流：口述—追问—出单在同一列里往前推，而不是左填右看表单 */
+  #pane-chat{display:none;grid-template-columns:1fr}
+  .chatwrap{display:flex;flex-direction:column;height:min(72vh,760px)}
+  .chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;background:#f7f9fb}
+  .msg{max-width:86%;display:flex;flex-direction:column;gap:6px}
+  .msg.me{align-self:flex-end;align-items:flex-end}
+  .bub{padding:11px 14px;border-radius:12px;font-size:14px;line-height:1.7;
+      background:#fff;border:1px solid #e3e9ef;white-space:pre-wrap;word-break:break-word}
+  .msg.me .bub{background:#1b5faa;color:#fff;border-color:#1b5faa;border-bottom-right-radius:4px}
+  .msg.ai .bub{border-bottom-left-radius:4px}
+  .msg.ai .cardpart{width:100%}
+  .chatbar{border-top:1px solid var(--line);padding:12px;background:#fff;display:flex;gap:10px}
+  .chatbar textarea{min-height:46px;height:46px;font-size:14px}
+  .chatbar button{white-space:nowrap}
+  .typing{font-size:12px;color:#8798a6;padding:2px 4px}
 </style>
 </head>
 <body>
@@ -101,6 +143,7 @@
 <main>
   <div class="tabs">
     <div class="tab active" data-tab="single">单笔填单</div>
+    <div class="tab" data-tab="chat">对话流</div>
     <div class="tab" data-tab="batch">批量工单</div>
   </div>
 
@@ -127,6 +170,21 @@
     </div>
   </section>
 
+  <!-- 对话流：最接近柜面真实形态——人一句一句说，Agent 该问就问、该办就办 -->
+  <section id="pane-chat">
+    <div class="card">
+      <h2>对话流（口述 → 追问 → 出单，同一列里推进）</h2>
+      <div class="chatwrap">
+        <div class="chat" id="chat"></div>
+        <div class="chatbar">
+          <textarea id="chatText" placeholder="直接说，例：给王建国打三万二，尾号 8842 那张卡，货款，加急"></textarea>
+          <button id="btnChat">说</button>
+          <button class="ghost" id="btnChatNew">新一单</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- 批量 -->
   <section id="pane-batch" class="grid" style="display:none;grid-template-columns:1fr">
     <div class="card">
@@ -147,7 +205,7 @@
 
 <footer>
   本页为「Build on SGLang」黑客松参赛作品演示：账户表为本地 mock 数据，不对接任何真实银行系统，不产生真实交易。<br>
-  模型推理由本机自建 SGLang 服务提供，全流程离线运行，不调用任何外部 API。
+  <span id="footNote">模型推理方式见右上角状态；赛期以本机自建 SGLang 服务离线运行。</span>
 </footer>
 
 <script>
@@ -165,8 +223,10 @@ const $ = s => document.querySelector(s);
 
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
-  $("#pane-single").style.display = t.dataset.tab === "single" ? "grid" : "none";
-  $("#pane-batch").style.display = t.dataset.tab === "batch" ? "grid" : "none";
+  const tab = t.dataset.tab;
+  $("#pane-single").style.display = tab === "single" ? "grid" : "none";
+  $("#pane-chat").style.display = tab === "chat" ? "grid" : "none";
+  $("#pane-batch").style.display = tab === "batch" ? "grid" : "none";
 });
 
 function esc(v){return String(v ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
@@ -180,6 +240,14 @@ async function boot(){
     b.textContent = r.mode === "mock" ? "MOCK 规则替身" : "MODEL 在线";
     b.className = "badge " + (r.mode === "mock" ? "mock" : "model");
     $("#modelBadge").textContent = r.mode === "mock" ? "无需 GPU" : r.model;
+    // 页脚必须说实话：赛前调试走的是云端兼容接口，不能宣称"全流程离线"
+    const up = r.upstream || "";
+    const local = /127\.0\.0\.1|localhost|:30000/.test(up);
+    $("#footNote").textContent = r.mode === "mock"
+      ? "当前为规则替身模式（无需模型），界面上的数字不代表模型能力。"
+      : (local
+        ? "模型推理由本机自建 SGLang 服务提供，全流程离线运行，不调用任何外部 API（上游 " + up + "）。"
+        : "赛前调试：模型经云端兼容接口（" + r.model + "）调用，用于在拿到显卡之前校准效果；赛期在 AMD 卡上以本机 SGLang 离线运行，届时不再外接任何 API。");
   }catch(e){
     $("#modeBadge").textContent = "服务未就绪";
   }
@@ -218,30 +286,70 @@ function traceHTML(r){
     <ol>${items}</ol><p class="hint">${hint}</p></details>`;
 }
 
+function intentHTML(r){
+  const it = r.intent || {};
+  if(!it.intents || !it.intents.length) return "";
+  const chips = it.intents.map(i =>
+    `<span class="chip ${esc(i.kind)}" title="${esc(i.text)}">${esc(i.label)}</span>`).join("");
+  const rws = it.intents.filter(i => i.rewritten && i.rewritten !== i.text)
+    .map(i => `<div class="rw">省略句补全：<b>「${esc(i.text)}」→「${esc(i.rewritten)}」</b>${
+      (i.notes && i.notes.length) ? " · " + esc(i.notes.join("；")) : ""}</div>`).join("");
+  return `<div class="ib"><span class="lead">识别意图</span>${chips}${rws}</div>`;
+}
+
+function extrasHTML(r, skipSame){
+  const xs = (r.extras || []).filter(x => !(skipSame && x.answer && x.answer === r.answer));
+  if(!xs.length) return "";
+  return xs.map(x => `<div class="xrow"><span class="k">${
+    x.kind === "query" ? "顺手查账户" : "超出能力"}</span>${esc(x.answer || "")}</div>`).join("");
+}
+
+function reviewHTML(r){
+  const rv = r.review;
+  if(!rv) return "";
+  const n = (rv.checked || []).length;
+  const head = rv.passed
+    ? `<div class="okband">复核通过 · 已核对 ${n} 个字段的原文出处${rv.double_check ? " · 含独立重听" : ""}</div>`
+    : `<div class="okband" style="background:#fdf0ef;border-color:#f6d5d2;color:#b3261e">复核未通过，暂不放行</div>`;
+  const items = (rv.findings || []).map(f =>
+    `<div class="issue ${f.level}">${f.level === "error" ? "复核拦截" : "复核提示"}：${esc(f.message)}</div>`).join("");
+  return head + items;
+}
+
 function render(r){
   $("#latency").textContent = r.latency_ms ? `${r.latency_ms} ms` : "";
   if(r.error){
-    $("#result").innerHTML = `<div class="issue error">${esc(r.error)}</div>`;
+    $("#result").innerHTML = `<div class="issue error">${esc(r.error)}</div>` + intentHTML(r);
     return;
   }
   const doc = r.document || {};
+  const follow = `<div class="followbox">
+      <textarea id="follow" placeholder="${r.done
+        ? "要改单就接着说，例如：金额改成八千五，我记错了"
+        : "接着说，例如：八千零五，尾号 8842 那张卡；或者说「就这样，出单」"}"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="btnFollow">${r.done ? "按修正改单" : "继续说"}</button>
+        <span class="meta">第 ${r.turn || 1} 轮 · 会话 ${(r.session_id || "").slice(-4)}</span>
+      </div>
+    </div>`;
+
+  // 快路径：查账户 / 作废 / 超范围，不产出单据，只有一句话
+  if(!r.document && r.answer){
+    // 快路径的主答案已经把结论说完，附加意图不再重复一遍
+    $("#result").innerHTML = `<div class="answer">${esc(r.answer)}</div>`
+      + intentHTML(r) + follow + traceHTML(r);
+    return;
+  }
+
   const issues = (r.issues || []).map(i =>
     `<div class="issue ${i.level}">${esc(i.message)}</div>`).join("");
   const ask = r.missing && r.missing.length
     ? `<div class="ask">需要补充：<b>${r.missing.map(k => (FIELDS.find(f=>f.key===k)||{}).label || k).join("、")}</b><br>${esc(r.question||"")}</div>`
     : "";
   const ok = r.ready ? `<div class="okband">字段齐备、校验通过，可提交落单</div>` : "";
-  const follow = `<div class="followbox">
-      <textarea id="follow" placeholder="${r.done
-        ? "要改单就接着说，例如：金额改成八千五，我记错了"
-        : "补充上面的信息，例如：八千零五，尾号 8842 那张卡"}"></textarea>
-      <div class="row" style="margin-top:8px">
-        <button id="btnFollow">${r.done ? "按修正改单" : "补充提交"}</button>
-        <span class="meta">第 ${r.turn || 1} 轮 · 会话 ${(r.session_id || "").slice(-4)}</span>
-      </div>
-    </div>`;
   $("#result").innerHTML = slipHTML(doc, doc.urgent === "是")
-    + `<div class="issues">${issues}</div>` + ask + ok + follow + traceHTML(r);
+    + `<div class="issues">${issues}</div>` + ask + ok
+    + intentHTML(r) + extrasHTML(r) + reviewHTML(r) + follow + traceHTML(r);
 }
 
 let SID = null;
@@ -254,6 +362,8 @@ async function fill(text, btn){
   try{
     const r = await fetch("/api/fill", {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({text, session_id: SID})}).then(x => x.json());
+    // 作废后服务端已经把这单丢掉，前端也换一张新单，别让下一句接在废单上
+    if(r.cancelled) SID = null;
     render(r);
   }catch(e){
     $("#result").innerHTML = `<div class="issue error">请求失败：${esc(e.message)}</div>`;

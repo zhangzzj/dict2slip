@@ -170,6 +170,45 @@ def money_str(value: Decimal | None) -> str:
     return "" if value is None else f"{value:.2f}"
 
 
+# ---------------------------------------------------------------- 尾号抽取
+# 卡号/尾号是这个作品里最贵的字段：错一位就是错款。所以不交给模型"听"，
+# 用确定性正则从原文抽，模型只负责语义字段（户名、金额、用途、加急）。
+_TAIL_AFTER_WORD = re.compile(r"(?:尾号|卡号|账号)[^0-9]{0,8}(\d{4,19})")
+_TAIL_BEFORE_CARD = re.compile(r"(\d{4,19})\s*那?张卡")
+
+# 柜面改单的口头标志。多轮拼接后原文里会有两个尾号，
+# 认了纠正词才敢用后一个，否则改卡永远改不动。
+_CORRECTION = re.compile(r"改成|改为|更正|纠正|不是|记错|说错|应该是|应当是|重新说")
+
+
+def extract_tail(text: str) -> str:
+    """从口述原文里抽收款账号/尾号；抽不到返回空串。
+
+    只认两种明确说法："尾号/卡号/账号 后面跟数字"和"数字 + 那张卡"。
+    不去猜孤立的四位数字，因为那可能是金额或者日期，猜错就是错款。
+    出现纠正词（改成/记错/不是…）时以最后一次说法为准。
+    """
+    t = str(text or "")
+    cands: list[tuple[int, str]] = [
+        (m.start(), m.group(1)) for m in _TAIL_AFTER_WORD.finditer(t)
+    ]
+    cands += [(m.start(), m.group(1)) for m in _TAIL_BEFORE_CARD.finditer(t)]
+    if not cands:
+        return ""
+    cands.sort()
+    if _CORRECTION.search(t):
+        return cands[-1][1]
+    return cands[0][1]
+
+
+def same_account(a: str, b: str) -> bool:
+    """判断两个账号/尾号是否指向同一张卡：相等，或一个包含在另一个的尾部。"""
+    a, b = str(a or ""), str(b or "")
+    if not a or not b:
+        return False
+    return a == b or a.endswith(b) or b.endswith(a)
+
+
 # ---------------------------------------------------------------- 后处理管线
 
 
@@ -215,6 +254,9 @@ def postprocess(doc: dict, account_book) -> dict:
             acct = hits[0]
             doc["payee_account"] = acct["account"]
             if doc.get("payee_name") and doc["payee_name"] != acct["name"]:
+                # 卡是真的、人也在，但卡不归这个人：这一单不能落号，
+                # 否则就是照着口述户名把钱打给另一个人。
+                doc["payee_account"] = ""
                 issues.append({
                     "level": "error", "field": "payee_name",
                     "message": f"户名「{doc['payee_name']}」与账号归属「{acct['name']}」不一致",
@@ -231,20 +273,37 @@ def postprocess(doc: dict, account_book) -> dict:
             question = f"尾号 {raw_payee} 对应 {len(hits)} 个账户：{cands}，请确认是哪一笔。"
             missing.append("payee_account")
         else:
-            # 尾号在账户表里查不到，就不能拿它当账号往下走：清空，逼柜员补
+            # 带户名查不到，先分清两种情况：卡根本不存在，还是卡存在但户主是别人。
+            # 后者是最容易出事的一类——照着口述户名落单就是打给错的人，
+            # 所以保留"这张卡是谁的"这个事实，交给决策层去问，而不是笼统报查不到。
+            others = account_book.resolve(raw_payee) if doc.get("payee_name") else []
             doc["payee_account"] = ""
-            issues.append({
-                "level": "error", "field": "payee_account",
-                "message": f"账户表里没有尾号 {raw_payee} 的账户，请核对或改用完整账号",
-            })
+            if others:
+                issues.append({
+                    "level": "error", "field": "payee_name",
+                    "message": f"尾号 {raw_payee} 属于「{others[0]['name']}」"
+                               f"（{others[0]['bank']}），与口述户名「{doc['payee_name']}」不一致",
+                })
+            else:
+                issues.append({
+                    "level": "error", "field": "payee_account",
+                    "message": f"账户表里没有尾号 {raw_payee} 的账户，请核对或改用完整账号",
+                })
             missing.append("payee_account")
 
     # 3) 付款人：口述一般不报，用当前业务客户兜底
+    #    两个字段各自独立兜底：模型有时只填了账号漏了户名（或反之），
+    #    绑在一起判断会让另一个字段白白缺失，最后多问一句废话。
     ctx = account_book.payer_context
-    if not doc.get("payer_account") and ctx:
-        doc["payer_account"] = ctx["account"]
-        doc["payer_name"] = doc.get("payer_name") or ctx["name"]
-        issues.append({"level": "warn", "field": "payer_account", "message": "付款方取当前业务客户，请柜员核对"})
+    if ctx:
+        need_payer = not doc.get("payer_account") or not doc.get("payer_name")
+        if not doc.get("payer_account"):
+            doc["payer_account"] = ctx["account"]
+        if not doc.get("payer_name"):
+            doc["payer_name"] = ctx["name"]
+        if need_payer:
+            issues.append({"level": "warn", "field": "payer_account",
+                           "message": "付款方取当前业务客户，请柜员核对"})
 
     # 4) 必填缺失
     for key in REQUIRED:
