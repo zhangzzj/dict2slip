@@ -124,3 +124,12 @@ dict2slip/
 - 账户表是本地 mock 数据，不对接任何真实银行系统，不产生真实交易。
 - 不做的部分（有意为之）：语音识别、多轮闲聊、审批流、真实接口对接。
 - 演示数据全部脱敏，卡号在界面上按 `前 6 + 掩码 + 后 4` 展示。
+
+## 9. 仓库与镜像
+
+| 用途 | 地址 |
+|---|---|
+| 主仓库（GitHub） | https://github.com/zhangzzj/dict2slip |
+| 镜像（GitCode） | https://gitcode.com/gp1000/dict2slip |
+
+分支统一为 `main`，两端保持同一 commit。改完代码一键同步：Windows 用 `.\sync-mirror.ps1`，Linux/macOS 用 `./sync-mirror.sh`。
