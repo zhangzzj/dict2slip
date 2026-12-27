@@ -20,6 +20,7 @@ import re
 AMBIGUOUS = "ambiguous"
 CONFLICT = "conflict"
 OVER_LIMIT = "over_limit"
+BLOCKED = "blocked"
 
 _LETTERS = "ABCD"
 
@@ -41,6 +42,28 @@ def check(doc: dict, book, hits: list) -> dict:
     """
     name = (doc.get("payee_name") or "").strip()
     amount = (doc.get("amount") or "").strip()
+
+    # 0) 不能办：账户状态异常。这一类排在所有判断之前——
+    #    户名对不对、金额多少都不重要了，钱转过去会被退回。
+    #    普通系统到这里只会报一句错，把人推回表单；这里要给一条能走的路。
+    if len(hits) == 1 and hits[0].get("status", "normal") != "normal":
+        owner = hits[0]
+        from .fields import STATUS_LABEL
+
+        label = STATUS_LABEL.get(owner.get("status"), owner.get("status"))
+        return {
+            "kind": BLOCKED,
+            "blocking": True,
+            "question": (f"{owner['name']}这张卡（{owner['bank']} 尾号 {owner['account'][-4:]}）"
+                         f"状态是{label}，现在转过去会被收款行退回。要么换一张卡，"
+                         f"要么让对方先去开户行处理。"),
+            "options": [
+                _opt(0, "我另报一张卡", {"clear_account": True, "payee_name": name or owner["name"]},
+                     ["换张卡", "另报", "换一张", "换卡", "重报", "报张卡", "报卡号"]),
+            ],
+            "hits": [{"name": owner["name"], "bank": owner["bank"],
+                      "tail": owner["account"][-4:]}],
+        }
 
     # 1) 矛盾：卡是真的，但户主不是口述那个人。这是最危险的一类——
     #    照原样落单就是打给错的人，所以必须当场问清楚，而不是只报"不一致"。
@@ -133,15 +156,20 @@ def resolve(text: str, pending: dict | None) -> dict | None:
     if not t:
         return None
 
-    # 1) 关键词/选项名直接命中（"转给吴涛""王建国""拆两笔"）
+    # 1) 选项名原样命中：人点了按钮，发回来的就是这句 label，先认它
+    for opt in options:
+        label = (opt.get("label") or "").strip()
+        if label and (t == label or label in t):
+            return opt
+    # 2) 关键词命中（"转给吴涛""王建国""拆两笔"）
     for opt in options:
         for kw in opt.get("keywords") or []:
             if kw and kw in t:
                 return opt
-    # 2) 单选一句"对""就他"，只在确实只有一个选项时才认
+    # 3) 单选一句"对""就他"，只在确实只有一个选项时才认
     if len(options) == 1 and _YES.match(t):
         return options[0]
-    # 3) 序号或选项字母
+    # 4) 序号或选项字母
     m = re.match(r"^([A-Da-d])[\.、)）]?$", t)
     if m:
         idx = _LETTERS.index(m.group(1).upper())

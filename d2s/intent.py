@@ -25,6 +25,7 @@ QUERY = "query"
 CANCEL = "cancel"
 CONFIRM = "confirm"
 UNSUPPORTED = "unsupported"
+TASK = "task"
 
 LABELS = {
     FILL: "填单",
@@ -33,6 +34,7 @@ LABELS = {
     CANCEL: "作废本单",
     CONFIRM: "确认出单",
     UNSUPPORTED: "超出能力",
+    TASK: "办一批",
 }
 
 # ------------------------------------------------------------------ 规则表
@@ -51,6 +53,24 @@ _RE_CONFIRM = re.compile(
 _RE_MODIFY = re.compile(
     r"改成|改为|更正|记错|说错|应该是|换成|填错|重新说|重新报|不对|不是")
 _RE_FILL_VERB = re.compile(r"打|转|付|汇|划|交|存|缴|给")
+
+# "办一批"和"办一笔"是两件不同的事：前者要自己去翻台账，后者是手里已经有这一笔。
+# 判据必须成对出现——只有范围词没有动作（"这个月的账"）不算委托，
+# 只有动作没有范围（"都转给他"）是单笔的语气，不是批量。
+# 另外带具体金额或卡号的一定不是批量委托：那种句子本身已经指明了这一笔。
+_RE_TASK_SCOPE = re.compile(
+    r"本月|这个月|这月|当月|到期|应付|清单|台账|这批|这些|那批|待办|未付|欠款|月结")
+_RE_TASK_ACT = re.compile(
+    r"结|清|办掉|办了|处理|过一遍|批量|挨个|统一|一起办|走一遍")
+_RE_HAS_AMOUNT = re.compile(r"\d{3,}|[万千元块]")
+
+
+def is_task(s: str) -> bool:
+    """这句话是在委托"办一批"，还是在描述"办一笔"。"""
+    if not s:
+        return False
+    return bool(_RE_TASK_SCOPE.search(s) and _RE_TASK_ACT.search(s)
+                and not _RE_HAS_AMOUNT.search(s))
 
 # 切段：标点 + 口语连接词。"然后""顺便"本身不承载字段，去掉更干净
 _SPLIT = re.compile(r"[，,；;。！!？?\n]+|然后|顺便|另外|还有|再帮我|同时|再查|再看")
@@ -89,6 +109,8 @@ def kind_of(seg: str) -> str:
         return ""
     if _RE_CANCEL.search(s):
         return CANCEL
+    if is_task(s):
+        return TASK
     # 查账户要"有查询词 + 有查询对象"同时成立：
     # 只写"尾号 6778"是在报账号，不是要查号，不能判成查账户。
     if _RE_QUERY_ASK.search(s) and _RE_QUERY_OBJ.search(s):
@@ -172,9 +194,11 @@ def route(text: str, known: dict | None = None) -> dict:
 
     kinds = [i.kind for i in intents]
 
-    # 主意图优先级：改主意（作废）> 有填单内容 > 确认出单 > 纯查询 > 不支持
+    # 主意图优先级：改主意（作废）> 办一批 > 有填单内容 > 确认出单 > 纯查询 > 不支持
     if CANCEL in kinds:
         primary = CANCEL
+    elif TASK in kinds:
+        primary = TASK
     elif FILL in kinds or MODIFY in kinds:
         primary = FILL
     elif CONFIRM in kinds:

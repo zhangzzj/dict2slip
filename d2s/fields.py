@@ -23,6 +23,14 @@ FIELDS = [
 LABEL = {k: cn for k, cn, _ in FIELDS}
 REQUIRED = [k for k, _, req in FIELDS if req]
 
+# 收款账户状态：非正常状态一律不出单。这不是"填错了"，是"办不了"。
+STATUS_LABEL = {
+    "frozen": "已冻结",
+    "dormant": "久悬未动",
+    "closed": "已销户",
+    "normal": "正常",
+}
+
 # 全字段强制为 string，缺失用空串表示。
 # 约束解码里 nullable/union 类型在部分后端支持不稳，用空串最不容易翻车。
 JSON_SCHEMA = {
@@ -221,6 +229,7 @@ def postprocess(doc: dict, account_book) -> dict:
     issues: list[dict] = []
     missing: list[str] = []
     question = ""
+    blocked_reason = ""
 
     # 1) 金额
     raw_amount = doc.get("amount", "")
@@ -253,6 +262,18 @@ def postprocess(doc: dict, account_book) -> dict:
         if len(hits) == 1:
             acct = hits[0]
             doc["payee_account"] = acct["account"]
+            # 账户状态先于一切：冻结/久悬的卡，户名对不对都不重要，
+            # 钱转过去会被收款行退回，客户的钱卡在中间。这是"不能办"，不是"填错了"。
+            st = acct.get("status", "normal")
+            if st != "normal":
+                issues.append({
+                    "level": "error", "field": "payee_account",
+                    "message": f"{acct['name']}（{acct['bank']} 尾号 {acct['account'][-4:]}）账户状态为"
+                               f"{STATUS_LABEL.get(st, st)}，不能入账",
+                })
+                blocked_reason = (f"{acct['name']}这张卡（{acct['bank']} 尾号 {acct['account'][-4:]}）"
+                                  f"状态是{STATUS_LABEL.get(st, st)}，现在转过去会被收款行退回。"
+                                  f"可以换{acct['name']}名下另一张卡，或让对方先到开户行处理。")
             if doc.get("payee_name") and doc["payee_name"] != acct["name"]:
                 # 卡是真的、人也在，但卡不归这个人：这一单不能落号，
                 # 否则就是照着口述户名把钱打给另一个人。
@@ -310,7 +331,11 @@ def postprocess(doc: dict, account_book) -> dict:
         if not doc.get(key) and key not in missing:
             missing.append(key)
 
-    if not question and missing:
+    # 账户状态异常优先级最高：这时候再问"还缺什么字段"是答非所问，
+    # 客户要的是"这笔为什么办不了、还能怎么办"。
+    if blocked_reason:
+        question = blocked_reason
+    elif not question and missing:
         first = missing[0]
         question = f"还缺「{LABEL[first]}」，请补充。"
 

@@ -16,10 +16,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import fields
+from . import chat, decide, fields, intent, taskrun, team
 from .accounts import AccountBook
 from .agent import AGENT_VERSION, AgentRuntime
 from .brain import Brain, ModelError
+from .memory import PayMemory
 from .session import SessionStore
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,10 +31,15 @@ MAX_TURNS = 8
 
 class App:
     def __init__(self, brain: Brain, book: AccountBook, batch_workers: int = 8,
-                 double_check: bool = False):
+                 double_check: bool = False, use_mcp: bool = True,
+                 memory_path: str | None = None):
         self.brain = brain
         self.book = book
-        self.runtime = AgentRuntime(brain, book, double_check=double_check)
+        # 记忆跟着柜口走，不跟着对话走：会话结束、服务重启都还在。
+        self.memory = PayMemory(Path(memory_path) if memory_path else ROOT / "data" / "memory.json",
+                                seed=ROOT / "data" / "memory.seed.json")
+        self.runtime = AgentRuntime(brain, book, double_check=double_check,
+                                    use_mcp=use_mcp, memory=self.memory)
         self.double_check = double_check
         self.sessions = SessionStore()
         self.pool = ThreadPoolExecutor(max_workers=batch_workers)
@@ -43,10 +49,10 @@ class App:
         text = (text or "").strip()
         if not text:
             return {"input": "", "error": "口述内容为空", "ready": False, "done": False}
+        # 第一句没带 session_id 也要当场建一个：不建，下一句就接不上这一单，
+        # 用户说"改成八千五"会被当成新单一从头问起。
         if not sid:
-            out = self._safe_fill(text, ctx)
-            out.setdefault("done", bool(out.get("ready")))
-            return out
+            sid = self.sessions.new_id()
         st = self.sessions.append(sid, text)
         if st["turns"] > MAX_TURNS:
             self.sessions.drop(sid)
@@ -79,8 +85,54 @@ class App:
         self.sessions.put(sid, st)
         return out
 
-    def _safe_fill(self, text: str, ctx: dict | None = None,
-                   known: dict | None = None, turn: int = 1,
+    def chat(self, text: str, sid: str | None = None) -> dict:
+        """对话入口：同一句话，先判是"办一批"、"办一笔"，还是"在回答我刚问的"。
+
+        这三条岔路就是普通表单系统与代办的区别：表单只有一条路——填字段。
+        """
+        text = (text or "").strip()
+        if not text:
+            return {"kind": "empty", "answer": "没听清，再说一遍？", "trace": []}
+
+        # 1) 上一轮抛了任务卡，这一句可能是在点上面的按钮
+        st = self.sessions.get(sid) if sid else None
+        if st and st.get("task"):
+            hit = decide.resolve(text, {"options": st["task"].get("options") or []})
+            if hit:
+                ap = hit.get("apply") or {}
+                if ap.get("run_ready"):
+                    out = taskrun.execute_ready(self.runtime, st["task"].get("ready_ids") or [])
+                else:
+                    out = taskrun.hold(self.runtime, hit.get("label") or "")
+                st.pop("task", None)
+                st["status"] = "done"
+                self.sessions.put(sid, st)
+                out["session_id"] = sid
+                out["turn"] = int(st.get("turns") or 1)
+                return out
+
+        # 2) 新委托：办一批
+        routed = intent.route(text)
+        if routed["primary"] == intent.TASK:
+            out = taskrun.run(self.runtime, text, period=taskrun.period_of(text))
+            if not sid:
+                sid = self.sessions.new_id()
+            st = self.sessions.get(sid) or self.sessions.new_state()
+            st["turns"] = int(st.get("turns") or 0) + 1
+            st["task"] = {
+                "options": out.get("options") or [],
+                "ready_ids": [r.get("id") for r in (out.get("plan") or {}).get("ready_items") or []],
+            }
+            st["status"] = "need_info"
+            self.sessions.put(sid, st)
+            out["session_id"] = sid
+            out["turn"] = st["turns"]
+            return out
+
+        # 3) 其余照旧走单笔填单
+        return self.fill(text, sid=sid)
+
+    def _safe_fill(self, text: str, ctx: dict | None = None,                   known: dict | None = None, turn: int = 1,
                    route_text: str | None = None,
                    pending: dict | None = None) -> dict:
         try:
@@ -170,6 +222,17 @@ def make_handler(app: App):
             if path == "/api/agent/tools":
                 self._json({"agent": AGENT_VERSION, "tools": app.runtime.tool_schemas()})
                 return
+            if path == "/api/team":
+                self._json({
+                    "agents": team.AGENTS,
+                    "skills": app.runtime.skills.as_public(),
+                    "mcp": {
+                        "source": app.runtime.bridge.source,
+                        "tools": [t.get("name") for t in app.runtime.bridge.tools],
+                        "error": app.runtime.bridge.error,
+                    },
+                })
+                return
             if path == "/api/sessions":
                 self._json(app.sessions.stats())
                 return
@@ -186,6 +249,10 @@ def make_handler(app: App):
             if path == "/api/fill":
                 self._json(app.fill(body.get("text", ""), sid=body.get("session_id") or None))
                 return
+            if path == "/api/chat":
+                out = app.chat(body.get("text", ""), sid=body.get("session_id") or None)
+                self._json(chat.package(out))
+                return
             if path == "/api/batch":
                 texts = body.get("texts") or []
                 if isinstance(texts, str):
@@ -201,7 +268,7 @@ FIELDS_VIEW = fields.FIELDS
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="一言成单 Dict2Slip 服务")
+    ap = argparse.ArgumentParser(description="鉴付 Dict2Slip 服务")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--mock", action="store_true", help="规则替身模式，无需 GPU，用于开发自测")
@@ -215,6 +282,8 @@ def main(argv=None):
     ap.add_argument("--batch-workers", type=int, default=8)
     ap.add_argument("--double-check", action="store_true",
                     help="复核时额外做一次独立重听（多一次模型调用，延迟约翻倍）")
+    ap.add_argument("--no-mcp", action="store_true",
+                    help="不拉起 MCP 工具子进程，退回进程内直调（排障用）")
     args = ap.parse_args(argv)
 
     book = AccountBook(Path(args.accounts) if args.accounts else None)
@@ -222,11 +291,11 @@ def main(argv=None):
                   names=[a["name"] for a in book.accounts],
                   api_key=args.api_key, no_thinking=args.no_thinking)
     app = App(brain, book, batch_workers=args.batch_workers,
-              double_check=args.double_check)
+              double_check=args.double_check, use_mcp=not args.no_mcp)
 
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(app))
     mode = "MOCK（规则替身，仅开发自测）" if args.mock else f"MODEL（上游 {args.base_url}）"
-    print(f"一言成单 Dict2Slip 已启动  http://{args.host}:{args.port}  模式：{mode}", flush=True)
+    print(f"鉴付 Dict2Slip 已启动  http://{args.host}:{args.port}  模式：{mode}", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

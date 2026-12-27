@@ -106,11 +106,17 @@ def _amount(text: str) -> str:
     return cands[0][1]
 
 
+_NOT_NAME = {"尾号", "卡号", "账号", "那张", "这张", "货款", "工资", "运费",
+             "报销", "备用金", "保证金", "服务费", "材料款", "这个", "那个"}
+
+
 def _payee_name(text: str) -> str:
     m = re.search(r"(?:给|向|付给|转给|汇给)([\u4e00-\u9fa5]{2,4}?)(?:打|转|汇|付|的|尾号|\d|，|,|。|$)", text)
     if m:
         name = m.group(1)
-        if not (set(name) & _NAME_STOP):
+        # "给尾号8842那张"里的"尾号"不是人名。这种词一旦被当成户名，
+        # 后面查账会变成"户名对不上"，把一句正常口述冤枉成矛盾。
+        if not (set(name) & _NAME_STOP) and name not in _NOT_NAME:
             return name
     return ""
 

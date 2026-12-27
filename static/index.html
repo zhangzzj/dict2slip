@@ -3,406 +3,669 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>一言成单 · 口述转账填单 Agent</title>
+<title>鉴付 · 柜面代办多智能体</title>
 <style>
   :root{
-    --ink:#0f2b46; --ink-2:#3d5a75; --line:#d8e0e8; --paper:#ffffff;
-    --bg:#eef2f6; --gold:#b8894a; --ok:#1e7f5c; --warn:#a86a12; --err:#b3261e;
-    --accent:#1b5faa;
+    --ink:#0f2b46; --ink2:#3d5a75; --ink3:#8798a6; --line:#dde5ec;
+    --bg:#eef2f6; --paper:#fff; --accent:#1b5faa; --gold:#b8894a;
+    --ok:#1e7f5c; --warn:#a86a12; --err:#b3261e; --soft:#f7f9fb;
   }
   *{box-sizing:border-box}
+  html,body{height:100%}
   body{margin:0;background:var(--bg);color:var(--ink);
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;}
-  header{background:linear-gradient(120deg,#0f2b46,#1b4a72 60%,#2a5f86);
-    color:#fff;padding:18px 28px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-  header h1{font-size:19px;margin:0;letter-spacing:.5px;font-weight:600}
-  header .sub{font-size:12px;opacity:.72;margin-left:2px}
-  .pill{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12px}
-  .badge{padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.14);
-    border:1px solid rgba(255,255,255,.28)}
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex;flex-direction:column;overflow:hidden}
+
+  header{background:linear-gradient(120deg,#0f2b46,#1b4a72 62%,#2a5f86);color:#fff;
+    padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;flex:0 0 auto}
+  header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.4px;white-space:nowrap}
+  header h1 span{font-size:11px;opacity:.66;margin-left:8px;letter-spacing:.6px;font-weight:400}
+  .hbars{display:flex;gap:6px;align-items:center;font-size:11px;opacity:.85;flex-wrap:wrap}
+  .hbars .t{padding:2px 8px;border:1px solid rgba(255,255,255,.26);border-radius:999px}
+  .pill{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:11px}
+  .badge{padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.14);
+    border:1px solid rgba(255,255,255,.28);white-space:nowrap}
   .badge.mock{background:#8a5a12;border-color:#c99a4e}
   .badge.model{background:#14624a;border-color:#3f9c7e}
-  main{max-width:1180px;margin:22px auto 60px;padding:0 20px}
-  .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:18px}
-  .tab{padding:10px 18px;cursor:pointer;font-size:14px;color:var(--ink-2);
-    border-bottom:2px solid transparent;user-select:none}
-  .tab.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
-  .grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(360px,1.1fr);gap:18px}
-  @media (max-width:900px){.grid{grid-template-columns:1fr}}
-  .card{background:var(--paper);border:1px solid var(--line);border-radius:10px;
-    box-shadow:0 1px 2px rgba(15,43,70,.05)}
-  .card h2{font-size:13px;margin:0;padding:12px 16px;border-bottom:1px solid var(--line);
-    color:var(--ink-2);font-weight:600;letter-spacing:.4px}
-  .card .body{padding:16px}
-  textarea{width:100%;min-height:120px;resize:vertical;padding:12px;font-size:15px;
-    line-height:1.7;border:1px solid var(--line);border-radius:8px;font-family:inherit;color:var(--ink)}
-  textarea:focus{outline:2px solid rgba(27,95,170,.18);border-color:var(--accent)}
-  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
-  .chip{font-size:12px;padding:6px 10px;border:1px dashed var(--line);border-radius:999px;
-    background:#f7fafc;cursor:pointer;color:var(--ink-2)}
-  .chip:hover{border-color:var(--accent);color:var(--accent)}
-  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  button{font:inherit;font-size:14px;padding:9px 18px;border-radius:8px;border:1px solid transparent;
-    background:var(--accent);color:#fff;cursor:pointer}
-  button.ghost{background:#fff;color:var(--ink-2);border-color:var(--line)}
-  button:disabled{opacity:.55;cursor:not-allowed}
-  .meta{font-size:12px;color:var(--ink-2);margin-left:auto}
-  /* 单据样式 */
-  .slip{position:relative;background:#fffdf8;border:1px solid #e3d8c4;border-radius:6px;padding:18px 20px 14px}
-  .slip h3{margin:0 0 4px;font-size:16px;letter-spacing:6px;text-align:center;color:var(--ink)}
-  .slip .no{text-align:center;font-size:11px;color:var(--ink-2);letter-spacing:1px;margin-bottom:14px}
-  .slip table{width:100%;border-collapse:collapse;font-size:14px}
-  .slip td{padding:7px 0;vertical-align:bottom}
-  .slip td.k{width:104px;color:var(--ink-2);white-space:nowrap;font-size:13px}
-  .slip td.v{border-bottom:1px dotted #b9c6d2;padding-left:8px;word-break:break-all}
-  .slip td.v:empty:after{content:"　";}
-  .stamp{position:absolute;right:18px;top:16px;color:#b3261e;border:2px solid #b3261e;
-    border-radius:4px;padding:2px 8px;font-size:12px;letter-spacing:2px;transform:rotate(6deg);display:none}
+  .badge.mcp{background:#0d4f6b;border-color:#3f8fa8}
+  .hbtn{background:transparent;border:1px solid rgba(255,255,255,.34);color:#fff;
+    font:inherit;font-size:11px;padding:4px 10px;border-radius:999px;cursor:pointer}
+  .hbtn:hover{background:rgba(255,255,255,.14)}
+
+  .shell{flex:1;display:grid;grid-template-columns:1fr 292px;min-height:0}
+
+  /* ── 对话区 ── */
+  .chatcol{display:flex;flex-direction:column;min-height:0;background:var(--soft)}
+  .chat{flex:1;overflow-y:auto;padding:20px 22px 8px;display:flex;flex-direction:column;gap:16px}
+  .chat-inner{width:100%;max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+
+  .msg{display:flex;flex-direction:column;gap:7px;animation:pop .22s ease-out both}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .msg.me{align-items:flex-end}
+  .bub{padding:11px 15px;border-radius:14px;font-size:14.5px;line-height:1.72;
+    background:#fff;border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;
+    box-shadow:0 1px 2px rgba(15,43,70,.04);max-width:100%}
+  .msg.me .bub{background:var(--accent);color:#fff;border-color:var(--accent);
+    border-bottom-right-radius:5px;max-width:82%}
+  .msg.ai .bub{border-bottom-left-radius:5px}
+  .who{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink3)}
+  .av{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;
+    font-size:11px;color:#fff;background:linear-gradient(135deg,#1b4a72,#2f7bbd);flex:0 0 auto}
+
+  /* 八岗接力链 */
+  .relay{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:8px 10px;
+    background:#fff;border:1px solid var(--line);border-radius:10px}
+  .relay .lead{font-size:11px;color:var(--ink3);margin-right:2px}
+  .rk{font-size:11px;padding:3px 8px;border-radius:999px;background:#f0f3f6;color:#a9b5c1;
+    border:1px solid #e6ebf0;display:flex;align-items:center;gap:4px}
+  .rk.on{background:#eaf3fd;color:#14416e;border-color:#c3ddf7;font-weight:600}
+  .rk.on i{width:5px;height:5px;border-radius:50%;background:#2f8f4e;font-style:normal}
+  .rk b{font-weight:600;opacity:.62}
+  .relay details{flex-basis:100%;margin-top:4px}
+  .relay summary{cursor:pointer;font-size:11px;color:var(--accent);outline:none;list-style:none}
+  .relay summary::-webkit-details-marker{display:none}
+  .relay summary:before{content:"▸ ";font-size:10px}
+  .relay details[open] summary:before{content:"▾ "}
+  .steps{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:1px}
+  .steps li{display:grid;grid-template-columns:14px 68px 52px 1fr;gap:6px;align-items:baseline;
+    font-size:11.5px;color:var(--ink2);padding:3px 0;border-top:1px dashed #eef2f6}
+  .steps li:first-child{border-top:0}
+  .steps .n{color:#c3ccd5;font-variant-numeric:tabular-nums;text-align:right}
+  .steps .a{color:var(--ink);font-weight:600}
+  .steps .s{font-size:10px;padding:1px 6px;border-radius:999px;background:#eef2f6;color:#6b7d8d;
+    justify-self:start;white-space:nowrap}
+  .steps .s.mcp{background:#e4f3f8;color:#0d5c78}
+  .steps .s.model{background:#e9f0fb;color:#1b4a8a}
+  .steps .s.local{background:#f2f4f6;color:#7c8b98}
+  .steps .t{color:#5d6f7f;word-break:break-word}
+
+  /* 凭证 */
+  .slip{background:#fffdf8;border:1px solid #e5dac6;border-radius:8px;padding:14px 16px 10px;
+    position:relative}
+  .slip h4{margin:0 0 2px;font-size:13.5px;letter-spacing:5px;text-align:center;color:var(--ink);font-weight:600}
+  .slip .no{text-align:center;font-size:10px;color:#a3988a;letter-spacing:.8px;margin-bottom:10px}
+  .slip table{width:100%;border-collapse:collapse;font-size:13px}
+  .slip td{padding:5px 0;vertical-align:bottom}
+  .slip td.k{width:92px;color:#8a7f72;font-size:12px;white-space:nowrap}
+  .slip td.v{border-bottom:1px dotted #cfc4b4;padding-left:7px;word-break:break-all}
+  .slip td.v:empty:after{content:"　"}
+  .stamp{position:absolute;right:14px;top:12px;color:#b3261e;border:2px solid #b3261e;
+    border-radius:4px;padding:1px 7px;font-size:11px;letter-spacing:2px;transform:rotate(6deg);display:none}
   .stamp.on{display:block}
-  .issues{margin-top:14px;display:flex;flex-direction:column;gap:6px}
-  .issue{font-size:13px;padding:8px 10px;border-radius:6px;border-left:3px solid}
-  .issue.error{background:#fdf0ef;border-color:var(--err);color:#7a1a15}
-  .issue.warn{background:#fdf7ec;border-color:var(--warn);color:#6b4409}
-  .ask{margin-top:12px;background:#eef5fd;border:1px solid #cfe2f7;border-radius:8px;
-    padding:10px 12px;font-size:14px;color:#14416e}
-  .okband{margin-top:12px;background:#eef8f3;border:1px solid #c6e5d7;border-radius:8px;
-    padding:10px 12px;font-size:14px;color:var(--ok)}
-  .empty{color:#93a4b3;font-size:13px;text-align:center;padding:40px 0}
-  .trace{margin-top:12px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd;font-size:12px}
-  .trace summary{cursor:pointer;padding:9px 12px;color:var(--ink-2);outline:none}
-  .trace ol{margin:0;padding:4px 12px 10px 30px;color:var(--ink-2);line-height:1.9}
-  .trace b{color:var(--ink)}
-  .trace .ms{color:#93a4b3;margin-left:6px}
-  .trace .hint{padding:0 12px 10px;color:#93a4b3;margin:0}
-  .followbox{margin-top:12px;padding:10px 12px;border:1px dashed #cfd9e2;border-radius:8px;background:#fcfdfe}
-  .followbox textarea{min-height:54px;font-size:14px}
-  table.list{width:100%;border-collapse:collapse;font-size:13px}
-  table.list th,table.list td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
-  table.list th{background:#f6f9fb;color:var(--ink-2);font-weight:600;font-size:12px}
-  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px}
+  .blocked{position:absolute;right:14px;top:12px;color:#8a8a8a;border:2px solid #b3b3b3;
+    border-radius:4px;padding:1px 7px;font-size:11px;letter-spacing:2px;transform:rotate(6deg)}
+
+  /* 状态带 */
+  .band{font-size:12.5px;padding:8px 12px;border-radius:8px;border:1px solid;line-height:1.6}
+  .band.ok{background:#eef8f3;border-color:#c6e5d7;color:var(--ok)}
+  .band.warn{background:#fdf7ec;border-color:#f0dfc0;color:#7a5410}
+  .band.err{background:#fdf0ef;border-color:#f6d5d2;color:#8a211b}
+  .band.info{background:#eef5fd;border-color:#cfe2f7;color:#14416e}
+
+  /* 让人拍板 */
+  .optbox{padding:11px 13px;background:#eef5fd;border:1px solid #cfe2f7;border-radius:10px;
+    display:flex;flex-direction:column;gap:8px}
+  .optbox .lead{font-size:11px;color:#3c6a99;letter-spacing:.5px}
+  .ops{display:flex;flex-wrap:wrap;gap:7px}
+  .optbtn{background:#fff;color:#14416e;border:1px solid #b9d4ef;border-radius:9px;
+    padding:8px 13px;font:inherit;font-size:13px;cursor:pointer;text-align:left}
+  .optbtn:hover{border-color:var(--accent);background:#f5faff}
+  .optbtn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .optbtn.primary:hover{background:#174e8c}
+
+  /* 改写留痕 */
+  .rwline{font-size:12px;color:#5a6b7b;background:#f7f9fb;border:1px dashed #dbe3ea;
+    border-radius:8px;padding:7px 10px;line-height:1.65}
+  .rwline b{color:#31465b}
+
+  .typing{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--ink3);padding:2px 4px}
+  .typing i{width:5px;height:5px;border-radius:50%;background:#b8c4cf;animation:bl 1s infinite}
+  .typing i:nth-child(2){animation-delay:.15s}
+  .typing i:nth-child(3){animation-delay:.3s}
+  @keyframes bl{0%,100%{opacity:.3}50%{opacity:1}}
+
+  .composer{flex:0 0 auto;border-top:1px solid var(--line);background:#fff;padding:12px 22px 14px}
+  .cwrap{max-width:760px;margin:0 auto;display:flex;gap:9px;align-items:flex-end}
+  .composer textarea{flex:1;min-height:48px;max-height:132px;resize:none;padding:13px 14px;
+    font:inherit;font-size:14.5px;line-height:1.6;border:1px solid var(--line);border-radius:12px;
+    color:var(--ink);outline:none}
+  .composer textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(27,95,170,.10)}
+  .send{background:var(--accent);color:#fff;border:0;border-radius:12px;padding:0 20px;height:48px;
+    font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+  .send:disabled{opacity:.5;cursor:not-allowed}
+  .cfoot{max-width:760px;margin:7px auto 0;font-size:11px;color:#a3b0bc;display:flex;gap:12px;flex-wrap:wrap}
+  .cfoot kbd{background:#f0f3f6;border:1px solid #e2e8ee;border-radius:4px;padding:1px 5px;font-size:10px}
+  .samples{display:flex;flex-wrap:wrap;gap:7px;max-width:760px;margin:0 auto 9px}
+  .smp{font-size:12px;padding:7px 11px;border:1px dashed #cfdae4;border-radius:999px;
+    background:#fbfcfd;color:var(--ink2);cursor:pointer}
+  .smp:hover{border-color:var(--accent);color:var(--accent);background:#f5faff}
+
+  /* ── 侧栏 ── */
+  .side{border-left:1px solid var(--line);background:#fff;overflow-y:auto;padding:14px 14px 30px}
+  .sec{margin-bottom:16px}
+  .sec h3{font-size:11px;margin:0 0 8px;color:var(--ink3);letter-spacing:1px;font-weight:600;
+    text-transform:uppercase;display:flex;align-items:center;gap:6px}
+  .sec h3 em{font-style:normal;color:#b9c4cf;font-weight:400;letter-spacing:0}
+  .team{display:flex;flex-direction:column;gap:3px}
+  .trow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12.5px;
+    border:1px solid transparent;transition:.18s}
+  .trow .dot{width:7px;height:7px;border-radius:50%;background:#dde3e9;flex:0 0 auto}
+  .trow .nm{font-weight:600;color:#4b5f70}
+  .trow .rl{margin-left:auto;font-size:10px;color:#adb9c4}
+  .trow .rk2{font-size:10px;color:#9aa7b3;font-variant-numeric:tabular-nums}
+  .trow.on{background:#eef5fd;border-color:#cfe2f7}
+  .trow.on .dot{background:#2f8f4e;box-shadow:0 0 0 3px rgba(47,143,78,.16)}
+  .trow.on .nm{color:#14416e}
+  .trow.on .rk2{color:var(--accent);font-weight:700}
+  .sk{display:flex;flex-direction:column;gap:3px}
+  .srow{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 8px;border-radius:7px;color:#5d6f7f}
+  .srow .ic{width:6px;height:6px;border-radius:2px;background:#dde3e9}
+  .srow.on{background:#fdf7ec;color:#7a5410}
+  .srow.on .ic{background:var(--gold)}
+  .srow code{margin-left:auto;font-size:9.5px;color:#b3bfc9;background:none;padding:0}
+  .mcpbox{font-size:11.5px;color:#5d6f7f;background:#f7f9fb;border:1px solid #e6ebf0;
+    border-radius:8px;padding:8px 10px;line-height:1.75}
+  .mcpbox b{color:#0d5c78}
+  .mcpbox .tl{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+  .mcpbox .tl span{font-size:10px;background:#e4f3f8;color:#0d5c78;border-radius:4px;padding:1px 5px}
+  .foot{font-size:10.5px;color:#b3bfc9;line-height:1.8;border-top:1px solid #eef2f6;padding-top:10px}
+
+  /* 批量模态 */
+  .modal{position:fixed;inset:0;background:rgba(15,43,70,.42);display:none;z-index:50;
+    align-items:center;justify-content:center;padding:24px}
+  .modal.on{display:flex}
+  .mbox{background:#fff;border-radius:12px;width:min(880px,100%);max-height:86vh;overflow:auto;
+    padding:18px 20px}
+  .mbox h3{margin:0 0 12px;font-size:15px}
+  .mbox textarea{width:100%;min-height:130px;padding:11px;font:inherit;font-size:13.5px;
+    border:1px solid var(--line);border-radius:8px;line-height:1.7;resize:vertical}
+  .mbox .row{display:flex;gap:9px;align-items:center;margin-top:11px;flex-wrap:wrap}
+  .gbtn{background:#fff;color:var(--ink2);border:1px solid var(--line);border-radius:8px;
+    padding:8px 14px;font:inherit;font-size:13px;cursor:pointer}
+  .gbtn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+  table.list{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:12px}
+  table.list th,table.list td{padding:7px 9px;border-bottom:1px solid #eef2f6;text-align:left}
+  table.list th{background:#f6f9fb;color:var(--ink3);font-size:11px;font-weight:600}
+  .tag{font-size:10.5px;padding:2px 7px;border-radius:999px}
   .tag.ok{background:#e6f4ee;color:var(--ok)}
   .tag.ask{background:#eef5fd;color:#14416e}
   .tag.err{background:#fdf0ef;color:var(--err)}
-  .summary{display:flex;gap:18px;font-size:13px;color:var(--ink-2);padding:10px 2px 0}
-  .summary b{color:var(--ink)}
-  footer{max-width:1180px;margin:0 auto 40px;padding:0 20px;font-size:12px;color:#8798a6;line-height:1.8}
-  code{background:#f2f5f8;padding:1px 5px;border-radius:4px;font-size:12px}
-  /* 意图条：让"这句话被理解成什么"直接可见，而不是藏在 trace 里 */
-  .ib{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;
-      padding:8px 10px;background:#f7f9fb;border:1px solid #e3e9ef;border-radius:8px}
-  .ib .lead{font-size:12px;color:#8798a6;margin-right:2px}
-  .ib .chip{font-size:12px;padding:3px 8px;border-radius:999px;background:#e9eef4;color:#31465b;
-      border:1px solid #d8e1ea;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ib .chip.query{background:#eaf3fd;border-color:#cfe2f7;color:#14416e}
-  .ib .chip.cancel{background:#fdf0ef;border-color:#f6d5d2;color:#b3261e}
-  .ib .chip.confirm{background:#eef8f3;border-color:#c6e5d7;color:#1c6b4a}
-  .ib .chip.unsupported{background:#fbf3e6;border-color:#f0dfc0;color:#8a5b13}
-  .ib .rw{flex-basis:100%;font-size:12px;color:#5a6b7b;margin-top:2px}
-  .ib .rw b{color:#31465b}
-  .answer{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid #e3e9ef;
-      border-left:3px solid #2f6fd0;border-radius:8px;font-size:14px;line-height:1.7}
-  .xrow{margin-top:8px;font-size:13px;color:#31465b}
-  .xrow .k{color:#8798a6;margin-right:6px}
-  /* 让我拿主意：Agent 不许自己替他拍板，就把选项摆出来让人点 */
-  .optbox{margin-top:12px;padding:12px 14px;background:#eef5fd;border:1px solid #cfe2f7;
-      border-radius:8px;display:flex;flex-direction:column;gap:8px}
-  .optbox .lead{font-size:12px;color:#3c6a99;letter-spacing:.5px}
-  .optbox .q{font-size:14px;line-height:1.7;color:#14416e}
-  .optbox .ops{display:flex;flex-wrap:wrap;gap:8px}
-  .optbtn{background:#fff;color:#14416e;border:1px solid #b9d4ef;border-radius:8px;
-      padding:8px 14px;font-size:13px;text-align:left}
-  .optbtn:hover{border-color:var(--accent);background:#f5faff}
-  .splitTag{font-size:12px;color:#8a5b13;background:#fbf3e6;border:1px solid #f0dfc0;
-      border-radius:6px;padding:3px 8px;display:inline-block;margin:14px 0 6px}
-  /* 对话流：口述—追问—出单在同一列里往前推，而不是左填右看表单 */
-  #pane-chat{display:none;grid-template-columns:1fr}
-  .chatwrap{display:flex;flex-direction:column;height:min(72vh,760px)}
-  .chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;background:#f7f9fb}
-  .msg{max-width:86%;display:flex;flex-direction:column;gap:6px}
-  .msg.me{align-self:flex-end;align-items:flex-end}
-  .bub{padding:11px 14px;border-radius:12px;font-size:14px;line-height:1.7;
-      background:#fff;border:1px solid #e3e9ef;white-space:pre-wrap;word-break:break-word}
-  .msg.me .bub{background:#1b5faa;color:#fff;border-color:#1b5faa;border-bottom-right-radius:4px}
-  .msg.ai .bub{border-bottom-left-radius:4px}
-  .msg.ai .cardpart{width:100%}
-  .chatbar{border-top:1px solid var(--line);padding:12px;background:#fff;display:flex;gap:10px}
-  .chatbar textarea{min-height:46px;height:46px;font-size:14px}
-  .chatbar button{white-space:nowrap}
-  .typing{font-size:12px;color:#8798a6;padding:2px 4px}
+
+  /* 窄屏：侧栏从右侧竖排改为顶部横条，让"八岗 / 技能 / MCP"在小窗里也不丢 */
+  @media (max-width:1080px){
+    .shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+    .chatcol{grid-row:2}
+    .side{grid-row:1;border-left:0;border-bottom:1px solid var(--line);border-top:1px solid var(--line);
+      display:flex;flex-direction:row;align-items:flex-start;gap:18px;
+      overflow-x:auto;overflow-y:hidden;padding:8px 14px 10px;max-height:120px}
+    .side .sec{margin:0;flex:0 0 auto}
+    .side .sec h3{margin-bottom:5px;font-size:9.5px;letter-spacing:.6px}
+    .side .team,.side .sk{flex-direction:row;gap:4px;flex-wrap:nowrap}
+    .side .trow{padding:3px 7px;font-size:11px;gap:5px;white-space:nowrap}
+    .side .trow .rl{display:none}
+    .side .trow .rk2:empty{display:none}
+    .side .srow{padding:3px 7px;font-size:10.5px;white-space:nowrap}
+    .side .srow code{display:none}
+    .side .mcpbox{padding:5px 9px;font-size:10px;line-height:1.6;min-width:210px}
+    .side .mcpbox .tl{margin-top:3px}
+    .side .foot{display:none}
+    .chat{padding:14px 14px 6px}
+    .composer{padding:10px 14px 12px}
+  }
+  /* ── 记忆：这件事普通填单系统根本不知道 ── */
+  .mem{background:#fdf6ea;border:1px solid #e8d0a6;border-radius:12px;padding:10px 13px;
+    font-size:12.5px;line-height:1.65}
+  .mem .k{display:inline-block;font-size:11px;color:var(--warn);font-weight:700;margin-right:6px}
+  .mem .k::before{content:"◆ ";opacity:.7}
+  .mem .src{font-size:11px;color:var(--ink3);margin-top:4px}
+
+  /* ── 会诊桌：八岗各说一句，分歧单独标出来 ── */
+  .board{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 13px}
+  .board .bhead{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--ink3);margin-bottom:9px}
+  .chair{font-size:11px;padding:2px 10px;border-radius:999px;border:1px solid #cbd6e0;color:var(--ink2);background:#f6f9fb}
+  .chair.ok{color:var(--ok);border-color:#a9d5c4;background:#eef8f3}
+  .chair.ask{color:var(--warn);border-color:#e3c79a;background:#fdf6ea}
+  .chair.warn{color:var(--warn);border-color:#e3c79a;background:#fdf6ea}
+  .chair.err{color:var(--err);border-color:#e6b3ae;background:#fdf3f2}
+  .voices{display:flex;flex-direction:column;gap:5px}
+  .voice{display:grid;grid-template-columns:58px 1fr;gap:9px;font-size:12.5px;line-height:1.62}
+  .voice .n{color:var(--ink2);font-weight:600;font-size:12px;white-space:nowrap}
+  .voice .t{color:var(--ink)}
+  .voice.conflict .t,.voice.conflict .n{color:var(--err)}
+  .voice.warn .t,.voice.warn .n{color:var(--warn)}
+  .voice.ask .t,.voice.ask .n{color:var(--accent)}
+  .voice.agree .t{color:var(--ok)}
+  .cf{margin-top:9px;padding:7px 10px;border-left:3px solid var(--err);background:#fdf3f2;
+    font-size:12px;line-height:1.6;border-radius:0 8px 8px 0}
+
+  /* ── 任务卡：一句话结一批 ── */
+  .task{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .task .th{padding:10px 13px;background:linear-gradient(120deg,#0f2b46,#1b4a72);color:#fff;
+    font-size:13px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .task .th b{font-weight:600}
+  .task .th i{font-style:normal;font-size:11px;opacity:.72}
+  .task .sum{display:flex;gap:16px;padding:9px 13px;font-size:12px;color:var(--ink2);
+    border-bottom:1px dashed var(--line);flex-wrap:wrap;font-variant-numeric:tabular-nums}
+  .task .grp{padding:9px 13px;border-bottom:1px solid #f0f4f7}
+  .task .grp:last-child{border-bottom:0}
+  .task .gt{font-size:11.5px;color:var(--ink3);margin-bottom:6px;display:flex;gap:8px;align-items:center}
+  .task .gt b{color:var(--ink2);font-weight:600}
+  .task .row{display:grid;grid-template-columns:56px 1fr auto;gap:9px;font-size:12px;padding:3px 0}
+  .task .row .id{color:var(--ink3);font-size:11px}
+  .task .row .amt{color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .task .row .why{grid-column:2/-1;font-size:11.2px;color:var(--warn);line-height:1.5;margin-top:-2px}
+  .task .grp.k-ready .gt b{color:var(--ok)}
+  .task .grp.k-ready .row .why{color:var(--ink3)}
+
+  .done{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .done .dh{padding:9px 13px;background:#eef8f3;font-size:12.5px;color:var(--ok);font-weight:600}
+  .done .dr{display:grid;grid-template-columns:1fr auto auto;gap:10px;font-size:12px;
+    padding:6px 13px;border-top:1px solid #f0f4f7;font-variant-numeric:tabular-nums}
+  .done .dr .no{color:var(--ink3);font-size:11px}
+
+  @media (max-width:820px){
+    .voice{grid-template-columns:52px 1fr}
+    .task .row{grid-template-columns:46px 1fr auto}
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>一言成单 <span class="sub">Dict2Slip · 口述转账填单 Agent</span></h1>
+  <h1>鉴付<span>Dict2Slip · 逐笔鉴真，该付才付</span></h1>
+  <div class="hbars">
+    <span class="t" id="tAgent">agent —</span>
+    <span class="t">8 岗协作</span>
+    <span class="t">5 个技能</span>
+    <span class="t">MCP 2025-06-18</span>
+  </div>
   <div class="pill">
     <span class="badge" id="modeBadge">检测中…</span>
-    <span class="badge" id="modelBadge">—</span>
+    <span class="badge mcp" id="mcpBadge">MCP</span>
+    <button class="hbtn" id="btnBatchOpen">批量工单</button>
+    <button class="hbtn" id="btnReset">新一单</button>
   </div>
 </header>
 
-<main>
-  <div class="tabs">
-    <div class="tab active" data-tab="single">单笔填单</div>
-    <div class="tab" data-tab="chat">对话流</div>
-    <div class="tab" data-tab="batch">批量工单</div>
+<div class="shell">
+  <div class="chatcol">
+    <div class="chat" id="chat"><div class="chat-inner" id="feed"></div></div>
+    <div class="composer">
+      <div class="samples" id="samples"></div>
+      <div class="cwrap">
+        <textarea id="input" rows="1"
+          placeholder="直接说，例：给王建国打三万二，尾号 8842 那张卡，用途货款，加急"></textarea>
+        <button class="send" id="btnSend">说</button>
+      </div>
+      <div class="cfoot">
+        <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行</span>
+        <span>说错了就接着说，我按改单处理</span>
+        <span id="lat"></span>
+      </div>
+    </div>
   </div>
 
-  <!-- 单笔 -->
-  <section id="pane-single" class="grid">
-    <div class="card">
-      <h2>柜员口述</h2>
-      <div class="body">
-        <textarea id="text" placeholder="例：给王建国打三万二，尾号 8842 那张卡，用途货款，加急"></textarea>
-        <div class="chips" id="chips"></div>
-        <div class="row">
-          <button id="btnFill">生成单据</button>
-          <button class="ghost" id="btnNew">新建一单</button>
-          <button class="ghost" id="btnClear">清空</button>
-          <span class="meta" id="latency"></span>
-        </div>
-      </div>
+  <aside class="side">
+    <div class="sec">
+      <h3>柜面班组 <em>8 岗</em></h3>
+      <div class="team" id="team"></div>
     </div>
-    <div class="card">
-      <h2>转账凭证</h2>
-      <div class="body" id="result">
-        <div class="empty">左侧输入口述内容后点「生成单据」</div>
-      </div>
+    <div class="sec">
+      <h3>技能库 <em>按场景挂载</em></h3>
+      <div class="sk" id="skills"></div>
     </div>
-  </section>
+    <div class="sec">
+      <h3>工具通道 <em>协议调用</em></h3>
+      <div class="mcpbox" id="mcpbox">连接中…</div>
+    </div>
+    <div class="foot" id="foot">
+      账户表为本地 mock 数据，不对接任何真实银行系统，不产生真实交易。卡号在日志中一律打码。
+    </div>
+  </aside>
+</div>
 
-  <!-- 对话流：最接近柜面真实形态——人一句一句说，Agent 该问就问、该办就办 -->
-  <section id="pane-chat">
-    <div class="card">
-      <h2>对话流（口述 → 追问 → 出单，同一列里推进）</h2>
-      <div class="chatwrap">
-        <div class="chat" id="chat"></div>
-        <div class="chatbar">
-          <textarea id="chatText" placeholder="直接说，例：给王建国打三万二，尾号 8842 那张卡，货款，加急"></textarea>
-          <button id="btnChat">说</button>
-          <button class="ghost" id="btnChatNew">新一单</button>
-        </div>
-      </div>
+<div class="modal" id="batchModal">
+  <div class="mbox">
+    <h3>批量工单 · 每行一条口述，单次最多 50 条</h3>
+    <textarea id="batchText" placeholder="给王建国打三万二，尾号 8842，货款&#10;转给张伟八千零五，尾号 8901，工资"></textarea>
+    <div class="row">
+      <button class="gbtn pri" id="btnBatch">批量生成</button>
+      <button class="gbtn" id="btnSample">填入示例 8 条</button>
+      <button class="gbtn" id="btnBatchClose">关闭</button>
+      <span style="font-size:12px;color:#8798a6" id="batchMeta"></span>
     </div>
-  </section>
-
-  <!-- 批量 -->
-  <section id="pane-batch" class="grid" style="display:none;grid-template-columns:1fr">
-    <div class="card">
-      <h2>批量工单（每行一条口述，单次最多 50 条）</h2>
-      <div class="body">
-        <textarea id="batchText" style="min-height:150px"></textarea>
-        <div class="row" style="margin-top:12px">
-          <button id="btnBatch">批量生成</button>
-          <button class="ghost" id="btnSample">填入示例 8 条</button>
-          <span class="meta" id="batchMeta"></span>
-        </div>
-        <div class="summary" id="sum"></div>
-        <div style="margin-top:12px;overflow:auto" id="batchOut"></div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer>
-  本页为「Build on SGLang」黑客松参赛作品演示：账户表为本地 mock 数据，不对接任何真实银行系统，不产生真实交易。<br>
-  <span id="footNote">模型推理方式见右上角状态；赛期以本机自建 SGLang 服务离线运行。</span>
-</footer>
+    <div id="sum" style="display:flex;gap:16px;font-size:12.5px;color:#8798a6;padding-top:9px"></div>
+    <div id="batchOut" style="overflow:auto"></div>
+  </div>
+</div>
 
 <script>
 const SAMPLES = [
   "给王建国打三万二，尾号 8842 那张卡，用途货款，加急",
-  "付李秀兰房租五千块，卡尾号也是 8842",
-  "转给张伟八千五，卡号尾号 8901，是工资",
-  "给陈美玲汇一万二，尾号 2233，备用金",
-  "给刘强打六百八十，尾号 8899，运费"
+  "转给张伟八千零五，尾号 8901，是工资",
+  "给顾长风打五千，尾号 3334，货款",
+  "给张伟打六百万，尾号 8901，货款"
 ];
-let FIELDS = [];
-let MODE = "mock";
-
+const TEAM_FALLBACK = [
+  {id:"rewriter",name:"改写官",role:"口语改写",icon:"写"},
+  {id:"router",name:"意图官",role:"意图识别",icon:"意"},
+  {id:"scribe",name:"听写官",role:"抓字段",icon:"听"},
+  {id:"ledger",name:"查账官",role:"查账户",icon:"账"},
+  {id:"guard",name:"合规官",role:"查限额状态",icon:"规"},
+  {id:"clerk",name:"制单官",role:"出凭证",icon:"单"},
+  {id:"auditor",name:"复核官",role:"交叉复核",icon:"核"},
+  {id:"host",name:"陪办官",role:"对接人",icon:"办"}
+];
+let FIELDS = [], TEAM = TEAM_FALLBACK, SKILLS = [], SID = null, BUSY = false;
 const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
-  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
-  const tab = t.dataset.tab;
-  $("#pane-single").style.display = tab === "single" ? "grid" : "none";
-  $("#pane-chat").style.display = tab === "chat" ? "grid" : "none";
-  $("#pane-batch").style.display = tab === "batch" ? "grid" : "none";
-});
+function scrollDown(){ const c = $("#chat"); c.scrollTop = c.scrollHeight; }
 
-function esc(v){return String(v ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
-
-async function boot(){
-  try{
-    const r = await fetch("/api/health").then(x => x.json());
-    FIELDS = r.fields || [];
-    MODE = r.mode;
-    const b = $("#modeBadge");
-    b.textContent = r.mode === "mock" ? "MOCK 规则替身" : "MODEL 在线";
-    b.className = "badge " + (r.mode === "mock" ? "mock" : "model");
-    $("#modelBadge").textContent = r.mode === "mock" ? "无需 GPU" : r.model;
-    // 页脚必须说实话：赛前调试走的是云端兼容接口，不能宣称"全流程离线"
-    const up = r.upstream || "";
-    const local = /127\.0\.0\.1|localhost|:30000/.test(up);
-    $("#footNote").textContent = r.mode === "mock"
-      ? "当前为规则替身模式（无需模型），界面上的数字不代表模型能力。"
-      : (local
-        ? "模型推理由本机自建 SGLang 服务提供，全流程离线运行，不调用任何外部 API（上游 " + up + "）。"
-        : "赛前调试：模型经云端兼容接口（" + r.model + "）调用，用于在拿到显卡之前校准效果；赛期在 AMD 卡上以本机 SGLang 离线运行，届时不再外接任何 API。");
-  }catch(e){
-    $("#modeBadge").textContent = "服务未就绪";
-  }
-  $("#chips").innerHTML = SAMPLES.map((s,i) =>
-    `<span class="chip" data-i="${i}">${esc(s.length > 26 ? s.slice(0,26)+"…" : s)}</span>`).join("");
-  $("#chips").onclick = e => {
-    const c = e.target.closest(".chip"); if(!c) return;
-    $("#text").value = SAMPLES[+c.dataset.i];
-  };
+/* ── 侧栏 ── */
+function renderTeam(){
+  $("#team").innerHTML = TEAM.map(a =>
+    `<div class="trow" data-a="${esc(a.id)}"><span class="dot"></span>
+      <span class="nm">${esc(a.name)}</span>
+      <span class="rl">${esc(a.role||"")}</span>
+      <span class="rk2"></span></div>`).join("");
+}
+function markTeam(events){
+  const seq = events.map(e => e.agent).filter(Boolean);
+  document.querySelectorAll(".trow").forEach(t => {
+    const i = seq.indexOf(t.dataset.a);
+    t.classList.toggle("on", i >= 0);
+    t.querySelector(".rk2").textContent = i >= 0 ? String(i + 1) : "";
+  });
+}
+function renderSkills(){
+  $("#skills").innerHTML = SKILLS.map(s =>
+    `<div class="srow" data-s="${esc(s.name)}" title="${esc(s.title || "")}"><span class="ic"></span>
+      <span>${esc(s.name)}</span><code>${esc(s.kind || "default")}</code></div>`).join("");
+}
+function markSkills(names){
+  document.querySelectorAll(".srow").forEach(r => r.classList.toggle("on", (names||[]).includes(r.dataset.s)));
 }
 
-function slipHTML(doc, urgent){
+/* ── 一次性 UI 块 ── */
+function relayHTML(events){
+  if(!events.length) return "";
+  const hit = [...new Set(events.map(e => e.agent).filter(Boolean))];
+  const chips = TEAM.map(a => {
+    const on = hit.includes(a.id);
+    const n = on ? hit.indexOf(a.id) + 1 : "";
+    return `<span class="rk ${on ? "on" : ""}">${on ? "<i></i>" : ""}${esc(a.name)}${on ? "<b>" + n + "</b>" : ""}</span>`;
+  }).join("");
+  const steps = events.map((e,i) =>
+    `<li><span class="n">${i+1}</span><span class="a">${esc(e.agent_name)}</span>
+      <span class="s ${esc(e.via||"local")}">${esc(e.via || "local")}</span>
+      <span class="t">${esc(e.title)} · ${esc(e.text)}</span></li>`).join("");
+  return `<div class="relay"><span class="lead">接力</span>${chips}
+    <details><summary>展开 ${events.length} 步调度记录</summary><ol class="steps">${steps}</ol></details></div>`;
+}
+
+function maskAcc(v){
+  const s = String(v || "");
+  if(s.length < 9) return s;
+  return s.slice(0,4) + " **** " + s.slice(-4);
+}
+
+function slipHTML(doc, decision){
   const rows = FIELDS.map(f => {
     let v = doc[f.key] || "";
     if(f.key === "amount" && v) v = "￥" + Number(v).toLocaleString("zh-CN", {minimumFractionDigits:2});
-    if(f.key === "amount_cn" && v) v = v;
-    return `<tr><td class="k">${esc(f.label)}${f.required ? '<span style="color:#b3261e"> *</span>' : ""}</td>
-            <td class="v">${esc(v)}</td></tr>`;
+    // 界面与日志同规矩：卡号只留首尾各四位，完整值不进渲染层
+    if(f.key === "payer_account" || f.key === "payee_account") v = maskAcc(v);
+    return `<tr><td class="k">${esc(f.label)}</td><td class="v">${esc(v)}</td></tr>`;
   }).join("");
-  return `<div class="slip">
-      <div class="stamp ${urgent ? "on" : ""}">加急</div>
-      <h3>转账凭证</h3>
-      <div class="no">D2S-${new Date().toISOString().slice(0,10).replace(/-/g,"")}-演示</div>
-      <table>${rows}</table>
-    </div>`;
+  // 办不了的单子照样把"我听到了什么"摆出来，但必须盖章定性，不能当可落单的凭证给人
+  const marked = decision === "blocked" ? '<div class="blocked">不予办理</div>'
+    : decision ? '<div class="blocked">待你决定</div>'
+    : (doc.urgent === "是" ? '<div class="stamp on">加急</div>' : "");
+  return `<div class="slip">${marked}<h4>转账凭证</h4>
+    <div class="no">D2S-${new Date().toISOString().slice(0,10).replace(/-/g,"")}-演示</div>
+    <table>${rows}</table></div>`;
 }
 
-function traceHTML(r){
-  const t = r.trace || [];
-  if(!t.length) return "";
-  const items = t.map(s => `<li><b>${esc(s.stage)}</b> <code>${esc(s.tool)}</code> ${esc(s.note||"")}<span class="ms">${s.ms}ms</span></li>`).join("");
-  const hint = r.mode === "mock"
-    ? "每步一条 trace；工具均为本地确定性执行。当前为 MOCK 规则替身，数字不代表模型能力。"
-    : "每步一条 trace；工具均为本地确定性执行，卡号在日志中一律打码。";
-  return `<details class="trace"><summary>Agent 决策过程 · ${esc(r.agent||"")} · ${t.length} 步 · ${r.latency_ms||0} ms</summary>
-    <ol>${items}</ol><p class="hint">${hint}</p></details>`;
+function optHTML(r){
+  const ops = r.options || [];
+  if(!ops.length) return "";
+  return `<div class="optbox"><span class="lead">这一步我不能替你定 · 你选一个</span>
+    <div class="ops">${ops.map((o,i) =>
+      `<button class="optbtn ${i===0?"primary":""}" data-opt="${esc(o.label)}">${esc(o.label)}</button>`).join("")}</div></div>`;
 }
 
-function intentHTML(r){
-  const it = r.intent || {};
-  if(!it.intents || !it.intents.length) return "";
-  const chips = it.intents.map(i =>
-    `<span class="chip ${esc(i.kind)}" title="${esc(i.text)}">${esc(i.label)}</span>`).join("");
-  const rws = it.intents.filter(i => i.rewritten && i.rewritten !== i.text)
-    .map(i => `<div class="rw">省略句补全：<b>「${esc(i.text)}」→「${esc(i.rewritten)}」</b>${
-      (i.notes && i.notes.length) ? " · " + esc(i.notes.join("；")) : ""}</div>`).join("");
-  return `<div class="ib"><span class="lead">识别意图</span>${chips}${rws}</div>`;
+function rwHTML(r){
+  const w = r.rewrite;
+  if(!w || !w.applied || !w.applied.length) return "";
+  const list = w.applied.map(x => {
+    if(typeof x === "string") return x;
+    if(x.from && x.to) return `${x.rule || "改写"}：${x.from} → ${x.to}`;
+    return x.rule || x.note || "";
+  }).filter(Boolean).join("；");
+  const delta = (w.before && w.after && w.before !== w.after)
+    ? `<b>「${esc(w.before)}」→「${esc(w.after)}」</b><br>` : "";
+  return `<div class="rwline">改写留痕 · 零模型调用${delta}${esc(list)}${
+    (w.uncertain && w.uncertain.length) ? " · 存疑：" + esc(w.uncertain.join("；")) : ""}</div>`;
 }
 
-function extrasHTML(r, skipSame){
-  const xs = (r.extras || []).filter(x => !(skipSame && x.answer && x.answer === r.answer));
-  if(!xs.length) return "";
-  return xs.map(x => `<div class="xrow"><span class="k">${
-    x.kind === "query" ? "顺手查账户" : "超出能力"}</span>${esc(x.answer || "")}</div>`).join("");
+function bandHTML(r){
+  const out = [];
+  if(r.error) out.push(`<div class="band err">${esc(r.error)}</div>`);
+  (r.issues||[]).forEach(i => out.push(`<div class="band ${i.level === "error" ? "err" : "warn"}">${esc(i.message)}</div>`));
+  if(r.review && r.review.passed) out.push(`<div class="band ok">复核通过 · 已核对 ${(r.review.checked||[]).length} 个字段的原文出处${r.review.double_check ? " · 含独立重听" : ""}</div>`);
+  if(r.ready) out.push('<div class="band ok">字段齐备、校验通过，可提交落单</div>');
+  return out.join("");
 }
 
-function reviewHTML(r){
-  const rv = r.review;
-  if(!rv) return "";
-  const n = (rv.checked || []).length;
-  const head = rv.passed
-    ? `<div class="okband">复核通过 · 已核对 ${n} 个字段的原文出处${rv.double_check ? " · 含独立重听" : ""}</div>`
-    : `<div class="okband" style="background:#fdf0ef;border-color:#f6d5d2;color:#b3261e">复核未通过，暂不放行</div>`;
-  const items = (rv.findings || []).map(f =>
-    `<div class="issue ${f.level}">${f.level === "error" ? "复核拦截" : "复核提示"}：${esc(f.message)}</div>`).join("");
-  return head + items;
+/* ── 记忆 / 会诊 / 任务卡 ── */
+
+// 记忆提示：这条不来自本句话，来自这个柜口以前办过的单。
+// 普通填单系统对"给同一个人又付一遍"一无所知，这是记忆层存在的全部理由。
+function memoryHTML(r){
+  const ms = r.memory || [];
+  if(!ms.length) return "";
+  const items = ms.map(m => `<div><span class="k">${
+    m.kind === "repeat" ? "重复付款" : m.kind === "split" ? "拆单嫌疑" : "旧账提醒"
+  }</span>${esc(m.text)}</div>`).join("");
+  return `<div class="mem">${items}<div class="src">来自柜口记忆 · 跨会话保留，不是这句话里听出来的</div></div>`;
 }
 
-function render(r){
-  $("#latency").textContent = r.latency_ms ? `${r.latency_ms} ms` : "";
-  if(r.error){
-    $("#result").innerHTML = `<div class="issue error">${esc(r.error)}</div>` + intentHTML(r);
-    return;
-  }
-  const doc = r.document || {};
-  const follow = `<div class="followbox">
-      <textarea id="follow" placeholder="${r.done
-        ? "要改单就接着说，例如：金额改成八千五，我记错了"
-        : "接着说，例如：八千零五，尾号 8842 那张卡；或者说「就这样，出单」"}"></textarea>
-      <div class="row" style="margin-top:8px">
-        <button id="btnFollow">${r.done ? "按修正改单" : "继续说"}</button>
-        <span class="meta">第 ${r.turn || 1} 轮 · 会话 ${(r.session_id || "").slice(-4)}</span>
-      </div>
-    </div>`;
-
-  // 快路径：查账户 / 作废 / 超范围，不产出单据，只有一句话
-  if(!r.document && r.answer){
-    // 快路径的主答案已经把结论说完，附加意图不再重复一遍
-    $("#result").innerHTML = `<div class="answer">${esc(r.answer)}</div>`
-      + intentHTML(r) + follow + traceHTML(r);
-    return;
-  }
-
-  const issues = (r.issues || []).map(i =>
-    `<div class="issue ${i.level}">${esc(i.message)}</div>`).join("");
-  const ask = r.missing && r.missing.length
-    ? `<div class="ask">需要补充：<b>${r.missing.map(k => (FIELDS.find(f=>f.key===k)||{}).label || k).join("、")}</b><br>${esc(r.question||"")}</div>`
-    : "";
-  const ok = r.ready ? `<div class="okband">字段齐备、校验通过，可提交落单</div>` : "";
-  $("#result").innerHTML = slipHTML(doc, doc.urgent === "是")
-    + `<div class="issues">${issues}</div>` + ask + ok
-    + intentHTML(r) + extrasHTML(r) + reviewHTML(r) + follow + traceHTML(r);
+// 会诊桌：把八个岗位各自的话摆出来。分歧不藏，裁决单独一行。
+function consultHTML(r){
+  const b = r.consult;
+  if(!b || !b.lines || !b.lines.length) return "";
+  const chair = b.chair || {};
+  const voices = b.lines.map(l =>
+    `<div class="voice ${esc(l.kind || "say")}"><span class="n">${esc(l.name)}</span>
+      <span class="t">${esc(l.text)}</span></div>`).join("");
+  const cfs = (b.conflicts || []).map(c => {
+    const who = (c.between || []).map(x => ({scribe:"听写官",rewriter:"改写官",guard:"合规官",
+      host:"陪办官",ledger:"查账官",clerk:"制单官",auditor:"复核官",router:"意图官"}[x] || x)).join(" ↔ ");
+    return `<div class="cf"><b>分歧 · ${esc(c.topic)}</b>（${esc(who)}）<br>${
+      c.picked ? "以" + esc({scribe:"听写官",rewriter:"改写官",guard:"合规官",host:"陪办官"}[c.picked] || c.picked) + "为准：" : "未裁："
+    }${esc(c.why)}</div>`;
+  }).join("");
+  return `<div class="board">
+    <div class="bhead"><span>会诊 · ${b.spoke || b.lines.length} 岗发言</span>
+      <span class="chair ${esc(chair.tone || "")}">陪办官裁定：${esc(chair.verdict || "")}</span></div>
+    <div class="voices">${voices}</div>${cfs}
+    ${chair.text ? `<div class="src" style="font-size:11.5px;color:#8798a6;margin-top:8px">${esc(chair.text)}</div>` : ""}</div>`;
 }
 
-let SID = null;
-function newSid(){
-  SID = "web_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// 金额：后端给的是带千分位的字符串（如 "5,269,985.00"），直接 Number() 会变 NaN
+const num = v => {
+  const n = Number(String(v == null ? "" : v).replace(/[,\s¥￥]/g, ""));
+  return isFinite(n) ? n : 0;
+};
+const yuan = v => "¥" + num(v).toLocaleString("zh-CN", {minimumFractionDigits:2});
+
+// 任务卡：一句话交代一批，逐笔定性，把"能办的"和"要我拿主意的"分开摆。
+function taskHTML(r){
+  const p = r.plan;
+  if(!p) return "";
+  const secs = (p.sections || []).map(s => {
+    const rows = (s.items || []).map(it =>
+      `<div class="row"><span class="id">${esc(it.id || "")}</span>
+        <span>${esc(it.payee_name || "")}</span>
+        <span class="amt">${yuan(it.amount || it.amount_raw)}</span>
+        ${it.reason ? `<span class="why">${esc(it.reason)}</span>` : ""}</div>`).join("");
+    return `<div class="grp k-${esc(s.key || "")}">
+      <div class="gt"><b>${esc(s.label || "")}</b><span>${(s.items||[]).length} 笔 · ${yuan(s.amount)}</span>
+        <span>${esc(s.hint || "")}</span></div>${rows}</div>`;
+  }).join("");
+  const c = p.counts || {};
+  const pick = (c.blocked||0) + (c.over_limit||0) + (c.mismatch||0) + (c.not_found||0);
+  return `<div class="task">
+    <div class="th"><b>${esc(p.task_title || "这批应付")}</b><i>合计 ${yuan(p.amount_all)} · 其中可直接办 ${yuan(p.amount_ready)}</i></div>
+    <div class="sum"><span>共 ${p.total || 0} 笔</span>
+      <span>能直接办 ${c.ready || 0}</span>
+      <span>要你拿主意 ${pick}</span>
+      <span>已付过 ${c.paid || 0}</span></div>
+    ${secs}</div>`;
 }
 
-async function fill(text, btn){
-  btn.disabled = true; $("#latency").textContent = "推理中…";
+function taskDoneHTML(r){
+  const ds = r.documents || [];
+  if(!ds.length) return "";
+  const rows = ds.map(d => `<div class="dr"><span>${esc(d.payee_name || "")}</span>
+    <span>${yuan(d.amount)}</span>
+    <span class="no">${esc(d.voucher_no || "")}</span></div>`).join("");
+  return `<div class="done"><div class="dh">已出单 ${ds.length} 笔 · 合计 ${yuan(r.amount_total)}</div>${rows}</div>`;
+}
+
+/* ── 对话 ── */
+function pushUser(text){
+  const d = document.createElement("div");
+  d.className = "msg me";
+  d.innerHTML = `<div class="bub">${esc(text)}</div>`;
+  $("#feed").appendChild(d); scrollDown();
+}
+
+function pushAgent(p){
+  // p 是 /api/chat 的信封 {reply, events, result}；正文和单据都在 result 里，别拿错层
+  const r = p.result || {};
+  const events = p.events || r.events || [];
+  const d = document.createElement("div");
+  d.className = "msg ai";
+  const parts = [];
+  parts.push(`<div class="who"><span class="av">办</span>陪办官 · 第 ${(r.turn||1)} 轮${r.latency_ms ? " · " + r.latency_ms + " ms" : ""}</div>`);
+  parts.push(relayHTML(events));
+  parts.push(rwHTML(r));
+  // 主话术：出单时说的是人话，缺信息时说的是追问，办不了时说的是"为什么不能办"
+  const main = p.reply || r.reply || "";
+  if(main) parts.push(`<div class="bub">${esc(main)}</div>`);
+  // 记忆紧跟话术：重复付款这种事，晚一步看到就晚了
+  parts.push(memoryHTML(r));
+  // 选项紧跟话术：人要拿主意的那一刻，按钮就得在眼皮底下
+  parts.push(optHTML(r));
+  if(r.kind === "task") parts.push(taskHTML(r));
+  else if(r.kind === "task_done") parts.push(taskDoneHTML(r));
+  if(r.document && Object.keys(r.document).length) parts.push(slipHTML(r.document, r.decision));
+  // 会诊在结论之后：先给能不能办，再摊开八个岗位各自怎么说的
+  parts.push(consultHTML(r));
+  parts.push(bandHTML(r));
+  d.innerHTML = parts.filter(Boolean).join("");
+  $("#feed").appendChild(d);
+  // 回复比视口高时，把它的开头对齐到视口顶部，否则人只看到尾巴，看不到"谁干了什么"
+  const c = $("#chat");
+  const over = d.offsetHeight > c.clientHeight - 24;
+  if(over){
+    c.scrollTop += d.getBoundingClientRect().top - c.getBoundingClientRect().top - 10;
+  }else{ scrollDown(); }
+}
+
+function pushError(msg){
+  const d = document.createElement("div");
+  d.className = "msg ai";
+  d.innerHTML = `<div class="band err">请求失败：${esc(msg)}</div>`;
+  $("#feed").appendChild(d); scrollDown();
+}
+
+function typing(on){
+  let t = document.getElementById("typingRow");
+  if(on && !t){
+    t = document.createElement("div");
+    t.id = "typingRow"; t.className = "msg ai";
+    t.innerHTML = `<div class="typing"><i></i><i></i><i></i>柜面在处理</div>`;
+    $("#feed").appendChild(t); scrollDown();
+  }else if(!on && t){ t.remove(); }
+}
+
+function welcome(){
+  $("#feed").innerHTML = "";
+  const d = document.createElement("div");
+  d.className = "msg ai";
+  d.innerHTML = `<div class="who"><span class="av">办</span>陪办官 · 柜面八岗已就位</div>
+    <div class="bub">我是鉴付的柜面陪办。你把要办的说清楚，我照办。
+
+说不清的地方我停下来问你，不猜；办不了的——对方卡冻结了、这笔超限额了、尾号和户名对不上——我当场告诉你为什么、该怎么办。
+
+这个柜口记得以前办过什么：同一笔钱要是又付一遍、同一个人最近连着几笔合起来像在拆单，我会在你点确认之前说出来。
+
+错了就接着说，我按改单处理，不是从头再来。也可以一句话交代一批，比如「把本月到期的货款都结了」。</div>`;
+  $("#feed").appendChild(d); scrollDown();
+}
+
+async function send(text){
+  if(!text.trim() || BUSY) return;
+  BUSY = true; $("#btnSend").disabled = true;
+  pushUser(text);
+  $("#input").value = ""; $("#input").style.height = "auto";
+  typing(true); $("#lat").textContent = "处理中…";
   try{
-    const r = await fetch("/api/fill", {method:"POST", headers:{"Content-Type":"application/json"},
+    const r = await fetch("/api/chat", {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({text, session_id: SID})}).then(x => x.json());
-    // 作废后服务端已经把这单丢掉，前端也换一张新单，别让下一句接在废单上
-    if(r.cancelled) SID = null;
-    render(r);
+    typing(false);
+    if(r.result && r.result.cancelled) SID = null;
+    else if(r.result && r.result.session_id) SID = r.result.session_id;
+    pushAgent(r);
+    markTeam(r.events || []);
+    // skills_used 是技能对象数组（带 agents/tools/triggers），不是名字数组
+    const su = ((r.result && r.result.skills_used) || []).map(x => typeof x === "string" ? x : x.name);
+    markSkills(su);
+    $("#lat").textContent = (r.result && r.result.latency_ms) ? `${r.result.latency_ms} ms` : "";
   }catch(e){
-    $("#result").innerHTML = `<div class="issue error">请求失败：${esc(e.message)}</div>`;
-  }finally{ btn.disabled = false; }
+    typing(false); pushError(e.message); $("#lat").textContent = "";
+  }finally{ BUSY = false; $("#btnSend").disabled = false; $("#input").focus(); }
 }
 
-$("#btnFill").onclick = () => {
-  const text = $("#text").value.trim();
-  if(!text) return;
-  if(!SID) newSid();
-  fill(text, $("#btnFill"));
-};
-$("#btnNew").onclick = () => {
-  SID = null; $("#text").value = "";
-  $("#result").innerHTML = '<div class="empty">新的一单：左侧输入口述内容后点「生成单据」</div>';
-  $("#latency").textContent = "";
-};
-// 追问/改单的按钮在结果区里反复重建，用事件委托绑一次即可
-document.addEventListener("click", (e) => {
-  if(e.target && e.target.id === "btnFollow"){
-    const box = document.getElementById("follow");
-    const t = box ? box.value.trim() : "";
-    if(!t) return;
-    if(!SID) newSid();
-    fill(t, e.target);
-  }
+$("#btnSend").onclick = () => send($("#input").value);
+$("#input").addEventListener("keydown", e => {
+  if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send($("#input").value); }
 });
-$("#btnClear").onclick = () => { SID = null; $("#text").value=""; $("#result").innerHTML =
-  '<div class="empty">左侧输入口述内容后点「生成单据」</div>'; $("#latency").textContent=""; };
+$("#input").addEventListener("input", e => {
+  const t = e.target; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 132) + "px";
+});
+$("#btnReset").onclick = () => { SID = null; welcome(); markTeam([]); markSkills([]); $("#lat").textContent = ""; };
 
+// 决策按钮：点了就等于把那个选项说出来，走同一条链路
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-opt]");
+  if(b){ send(b.dataset.opt); }
+});
+
+$("#samples").innerHTML = SAMPLES.map((s,i) =>
+  `<span class="smp" data-i="${i}">${esc(s.length > 22 ? s.slice(0,22)+"…" : s)}</span>`).join("");
+$("#samples").onclick = e => {
+  const c = e.target.closest(".smp"); if(!c) return;
+  send(SAMPLES[+c.dataset.i]);
+};
+
+/* ── 批量 ── */
+$("#btnBatchOpen").onclick = () => $("#batchModal").classList.add("on");
+$("#btnBatchClose").onclick = () => $("#batchModal").classList.remove("on");
 $("#btnSample").onclick = () => {
-  const extra = [
+  $("#batchText").value = [
+    "给王建国打三万二，尾号 8842 那张卡，用途货款，加急",
+    "付李秀兰房租五千块，卡尾号也是 8842",
+    "转给张伟八千零五，尾号 8901，是工资",
+    "给陈美玲汇一万二，尾号 2233，备用金",
+    "给刘强打六百八十，尾号 8899，运费",
     "给周慧转两千三，尾号 3445，报销",
     "给吴涛打十五万，尾号 6778，货款",
     "付郑晓东三千五，尾号 2100，保证金"
-  ];
-  $("#batchText").value = SAMPLES.concat(extra).join("\n");
+  ].join("\n");
 };
-
 $("#btnBatch").onclick = async () => {
   const texts = $("#batchText").value.split("\n").map(s => s.trim()).filter(Boolean);
   if(!texts.length) return;
@@ -414,7 +677,7 @@ $("#btnBatch").onclick = async () => {
     $("#batchMeta").textContent = `耗时 ${s.elapsed_ms} ms`;
     $("#sum").innerHTML = `<span>共 <b>${s.total}</b> 条</span><span>可落单 <b>${s.ready}</b></span>
       <span>待补充 <b>${s.need_info}</b></span><span>异常 <b>${s.error}</b></span>`;
-    const rows = r.results.map((x, i) => {
+    const rows = r.results.map((x,i) => {
       const d = x.document || {};
       const tag = x.error ? '<span class="tag err">异常</span>'
         : (x.ready ? '<span class="tag ok">可落单</span>' : '<span class="tag ask">待补充</span>');
@@ -426,11 +689,46 @@ $("#btnBatch").onclick = async () => {
     $("#batchOut").innerHTML = `<table class="list"><thead><tr><th>#</th><th>收款人</th>
       <th>金额</th><th>用途</th><th>状态</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>`;
   }catch(e){
-    $("#batchOut").innerHTML = `<div class="issue error">请求失败：${esc(e.message)}</div>`;
+    $("#batchOut").innerHTML = `<div class="band err">请求失败：${esc(e.message)}</div>`;
   }finally{ $("#btnBatch").disabled = false; }
 };
 
+/* ── 启动 ── */
+async function boot(){
+  try{
+    const h = await fetch("/api/health").then(x => x.json());
+    FIELDS = h.fields || [];
+    const b = $("#modeBadge");
+    b.textContent = h.mode === "mock" ? "MOCK 规则替身" : "MODEL 在线";
+    b.className = "badge " + (h.mode === "mock" ? "mock" : "model");
+    $("#tAgent").textContent = h.agent || "agent —";
+    const up = h.upstream || "";
+    const local = /127\.0\.0\.1|localhost|:30000/.test(up);
+    $("#foot").innerHTML = h.mode === "mock"
+      ? "当前为规则替身模式（无需模型）：链路、追问与决策逻辑都是真的，界面上的数字不代表模型能力。<br>账户表为本地 mock 数据，不对接任何真实银行系统，不产生真实交易。"
+      : (local
+        ? `模型推理由本机自建 SGLang 服务提供，全流程离线，不调用任何外部 API（${esc(up)}）。<br>账户表为本地 mock 数据，不对接任何真实银行系统，不产生真实交易。`
+        : `赛前调试：模型经云端兼容接口（${esc(h.model)}）调用，用于拿到显卡前校准效果；赛期在 AMD 卡上以本机 SGLang 离线运行。<br>账户表为本地 mock 数据，不对接任何真实银行系统，不产生真实交易。`);
+  }catch(e){
+    $("#modeBadge").textContent = "服务未就绪";
+  }
+  try{
+    const t = await fetch("/api/team").then(x => x.json());
+    TEAM = (t.agents && t.agents.length) ? t.agents : TEAM_FALLBACK;
+    SKILLS = t.skills || [];
+    renderTeam(); renderSkills();
+    const m = t.mcp || {};
+    const on = m.source === "mcp";
+    $("#mcpBadge").textContent = on ? "MCP 已连" : "工具降级";
+    $("#mcpBadge").className = "badge mcp" + (on ? "" : " mock");
+    $("#mcpbox").innerHTML = on
+      ? `工具全部经 <b>MCP</b> 协议（JSON-RPC over stdio）调用，独立子进程，可单独启动。<div class="tl">${(m.tools||[]).map(x=>`<span>${esc(x)}</span>`).join("")}</div>`
+      : `MCP 子进程未连上，已<b>降级为进程内直调</b>（结果里标 <code>local</code>，不假装还在走协议）。${m.error ? "<br>" + esc(m.error) : ""}`;
+  }catch(e){ /* 侧栏失败不影响主流程 */ }
+  welcome();
+}
 boot();
+$("#input").focus();
 </script>
 </body>
 </html>

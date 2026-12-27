@@ -9,3 +9,5 @@ run.log
 run.err.log
 results/*.log
 .DS_Store
+data/memory.json
+data/memory.json.tmp

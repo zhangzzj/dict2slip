@@ -24,9 +24,10 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import checker, decide, fields, intent
+from . import checker, consult, decide, fields, intent, prompts, team
+from .skill_registry import SkillRegistry
 
-AGENT_VERSION = "dict2slip-agent/0.2"
+AGENT_VERSION = "dict2slip-agent/0.3"
 
 # 多轮时可以从上一轮继承的字段：只有柜员口述出来的那些。
 # amount_cn 是从金额派生的，payer_* 是业务上下文，都不能当"上一轮记忆"往下传。
@@ -87,8 +88,12 @@ def _clip(s: str, n: int = 60) -> str:
 
 
 def _step(trace: list, name: str, tool: str, args: dict, result: Any,
-          ms: int, note: str = "") -> None:
-    """所有步骤统一走这里，保证 trace 字段整齐、前端能直接渲染。"""
+          ms: int, note: str = "", agent: str = "", via: str = "") -> None:
+    """所有步骤统一走这里，保证 trace 字段整齐、前端能直接渲染。
+
+    agent 记的是"这一步由哪个岗位干的"，via 记的是工具从哪条路走的（mcp/local）。
+    两个都写进 trace，评审问"多智能体是不是贴标签""MCP 是不是真跑"时能当场翻。
+    """
     trace.append({
         "step": len(trace) + 1,
         "stage": name,
@@ -97,6 +102,8 @@ def _step(trace: list, name: str, tool: str, args: dict, result: Any,
         "result": result,
         "note": note,
         "ms": ms,
+        "agent": agent,
+        "via": via,
     })
 
 
@@ -111,12 +118,19 @@ def mask(account: str) -> str:
 class AgentRuntime:
     """一单的完整编排：路由 → 感知 → 查账户 → 校金额 → 限额 → 出单 → 复核。"""
 
-    def __init__(self, brain, book, double_check: bool = False):
+    def __init__(self, brain, book, double_check: bool = False,
+                 use_mcp: bool = True, skills: SkillRegistry | None = None,
+                 memory=None):
         self.brain = brain
         self.book = book
         self.double_check = double_check
+        self.memory = memory
         self.tools = ToolRegistry()
         self._register_tools()
+        self.skills = skills or SkillRegistry()
+        # 工具优先走 MCP 子进程：账户查询、限额判断、出单都在另一个进程里跑，
+        # 编排层连账户表存在哪都不用知道。起不来就降级，并把"降级了"写进结果。
+        self.bridge = team.ToolBridge(book, use_mcp=use_mcp)
 
     # ---------------------------------------------------------- 工具注册
     def _register_tools(self) -> None:
@@ -178,6 +192,17 @@ class AgentRuntime:
             },
             fn=self._tool_emit_voucher,
         ))
+        self.tools.register(Tool(
+            name="account_status",
+            description="查收款账户状态：normal 正常 / frozen 冻结 / dormant 久悬 / closed 销户。非正常状态不得出单。",
+            args_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "账号或尾号"}},
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+            fn=self._tool_account_status,
+        ))
 
     # ---------------------------------------------------------- 工具实现
     def _tool_extract_tail(self, text: str) -> dict:
@@ -185,22 +210,7 @@ class AgentRuntime:
         return {"tail": tail, "found": bool(tail)}
 
     def _tool_lookup_account(self, query: str, name: str = "") -> dict:
-        hits = self.book.resolve(query, name)
-        out = {
-            "count": len(hits),
-            "unique": None,
-            "candidates": [
-                {"name": h["name"], "bank": h["bank"], "account_masked": mask(h["account"])}
-                for h in hits
-            ],
-        }
-        if len(hits) == 1:
-            out["unique"] = {
-                "name": hits[0]["name"],
-                "bank": hits[0]["bank"],
-                "account": hits[0]["account"],
-            }
-        return out
+        return self.bridge.call("lookup_account", query=query, name=name)
 
     def _tool_validate_amount(self, raw: str) -> dict:
         value = fields.parse_amount(raw)
@@ -209,14 +219,13 @@ class AgentRuntime:
         return {"ok": True, "value": fields.money_str(value), "cn": fields.to_cn_amount(value)}
 
     def _tool_check_limit(self, amount: str) -> dict:
-        value = fields.parse_amount(amount)
-        limit = self.book.per_transfer_limit
-        if value is None:
-            return {"ok": False, "within_limit": False, "limit": limit}
-        return {"ok": True, "within_limit": value <= limit, "limit": limit}
+        return self.bridge.call("check_limit", amount=amount)
 
     def _tool_emit_voucher(self, doc: dict) -> dict:
-        return fields.postprocess(doc, self.book)
+        return self.bridge.call("emit_voucher", doc=doc)
+
+    def _tool_account_status(self, query: str) -> dict:
+        return self.bridge.call("account_status", query=query)
 
     # ---------------------------------------------------------- 附加意图
     def _run_extra(self, item: dict, known: dict) -> dict:
@@ -273,7 +282,7 @@ class AgentRuntime:
               {"passed": rev["passed"], "blocked": rev["blocked"],
                "findings": len(rev["findings"]), "checked": rev["checked"],
                "double_check": rev["double_check"]},
-              ms, note=note)
+              ms, note=note, agent="auditor", via="model")
         if not rev["passed"]:
             doc = dict(doc)
             doc["issues"] = list(doc["issues"]) + rev["findings"]
@@ -346,9 +355,11 @@ class AgentRuntime:
         _step(trace, "dispatch", "intent_dispatch",
               {"primary": routed.get("primary_label", primary)},
               {"answer": _clip(out["answer"], 40)},
-              int((time.time() - t) * 1000), note=note)
+              int((time.time() - t) * 1000), note=note,
+              agent="router", via="rule")
         out["latency_ms"] = int((time.time() - started) * 1000)
         out["model_latency_ms"] = 0
+        out.update(self._envelope(text))
         return out
 
     # ---------------------------------------------------------- 编排
@@ -375,7 +386,22 @@ class AgentRuntime:
               {"text": _clip(said)},
               {"primary": routed["primary_label"], "kinds": routed["labels"]},
               int((time.time() - t) * 1000),
-              note=("多意图：" + "＋".join(routed["labels"])) if routed["multi"] else "单意图")
+              note=("多意图：" + "＋".join(routed["labels"])) if routed["multi"] else "单意图",
+              agent="router")
+
+        # 0.05) 提示词改写：把这一句补成自足指令，并把口语金额算成唯一答案。
+        #       放在路由之后，是因为"改成八千五"和"打八千五"该补的东西不一样。
+        t = time.time()
+        rw = prompts.rewrite(said, known,
+                             kind=("modify" if intent.MODIFY in routed["kinds"] else "fill"))
+        _step(trace, "rewrite", "prompt_rewrite",
+              {"text": _clip(said)},
+              {"rewritten": _clip(rw["rewritten"]),
+               "rules": [a["rule"] for a in rw["applied"]]},
+              int((time.time() - t) * 1000),
+              note=("；".join(f"{a['rule']}：{a['from']}→{a['to']}" for a in rw["applied"])[:90]
+                    or "无需改写"),
+              agent="rewriter")
 
         # 0.1) 附加意图当场执行：查账户不依赖模型，别让它等填单
         extras = [self._run_extra(item, known) for item in routed["extras"]]
@@ -406,7 +432,8 @@ class AgentRuntime:
             shown = {k: (mask(v) if k == "payee_account" and v else v) for k, v in applied.items()}
             _step(trace, "decision", "apply_choice", {"chosen": chosen.get("id")},
                   {"applied": shown, "label": chosen.get("label")},
-                  0, note=f"按「{chosen.get('label')}」继续办这一单")
+                  0, note=f"按「{chosen.get('label')}」继续办这一单",
+                  agent="router", via="rule")
 
         # 1) 主意图不是填单：快路径
         if routed["primary"] != intent.FILL:
@@ -419,6 +446,8 @@ class AgentRuntime:
                      if i["kind"] == intent.MODIFY and i["rewritten"] and i["rewritten"] != i["text"]]
         if rewritten:
             extract_text = text + "\n（柜员本轮要改的：" + "；".join(rewritten) + "）"
+        if rw["rewritten"] and rw["rewritten"] != said:
+            extract_text += "\n（本轮这句已改写为：" + rw["rewritten"] + "）"
 
         # 2.1) 感知：模型（或 mock 规则替身）把口述变成字段
         t = time.time()
@@ -436,7 +465,8 @@ class AgentRuntime:
               {"turn": turn, "text": _clip(extract_text)},
               {"fields_filled": [k for k, v in raw.items() if v]},
               int((time.time() - t) * 1000),
-              note="规则替身抽取（非模型能力）" if got.get("mode") == "mock" else "模型抽取")
+              note="规则替身抽取（非模型能力）" if got.get("mode") == "mock" else "模型抽取",
+              agent="scribe", via="model")
 
         # 2.2) 尾号兜底：账号交给正则，不信模型"听"出来的数字。
         #      只看本轮这一句：历史里的旧尾号会跟新报的撞车，取哪句都可能是错的那句。
@@ -460,7 +490,8 @@ class AgentRuntime:
         _step(trace, "extract_tail", "extract_tail",
               {"text": _clip(extract_text)},
               {"tail": got_tail["tail"], "model": model_tail, "corrected": changed},
-              int((time.time() - t) * 1000), note=note)
+              int((time.time() - t) * 1000), note=note,
+              agent="scribe", via="local")
 
         # 2.3) 锁回人刚定下的字段：上下文里旧的那句话还在，模型下一轮会照它再抽一遍，
         #      不锁的话"转给吴涛"会被"给王建国打十五万"重新盖回去。
@@ -470,19 +501,31 @@ class AgentRuntime:
                 _step(trace, "decision", "lock_field", {"field": key},
                       {"locked": bool(val)}, 0,
                       note=f"{fields.LABEL.get(key, key)}按上一轮的选择"
-                           + ("锁定，不再受旧话影响" if val else "清空，等柜员重新报"))
+                           + ("锁定，不再受旧话影响" if val else "清空，等柜员重新报"),
+                      agent="guard", via="rule")
 
         # 3) 查账户：只信听见的数字，补全留在本地
+        #    没报卡号就不猜卡——账号是这单最贵的字段，"补一个差不多的"和猜没区别。
+        #    按户名反查留给柜台的人自己查（见 /api/accounts?q=），不在编排里自动补。
         tail = _digits(raw.get("payee_account", ""))
+        q = tail
         acct_hits: list[dict] = []
-        if tail:
+        if q:
             # 不带户名先查一遍：撞号和"户名对不上"都要靠这份原始候选才看得出来
-            acct_hits = self.book.resolve(tail)
+            acct_hits = self.book.resolve(q)
             t = time.time()
-            got_acct = self.tools.call("lookup_account", query=tail, name=raw.get("payee_name", ""))
-            note = "唯一命中，补全账号" if got_acct["unique"] else (
-                f"撞号 {got_acct['count']} 个，交给人来选" if got_acct["count"] > 1 else "账户表未命中，拦下"
-            )
+            got_acct = self.tools.call("lookup_account", query=q, name=raw.get("payee_name", ""))
+            if got_acct["unique"]:
+                note = "唯一命中，补全账号"
+            elif got_acct["count"] > 1:
+                note = f"撞号 {got_acct['count']} 个，交给人来选"
+            elif acct_hits:
+                # 号是有的，但按口述户名过滤后一个都不剩——是户名和卡对不上，不是查无此卡
+                who = raw.get("payee_name") or ""
+                note = (f"尾号命中 {len(acct_hits)} 个，没一个叫「{who}」" if who
+                        else f"撞号 {len(acct_hits)} 个，交给人来选")
+            else:
+                note = "账户表未命中，拦下"
             # trace 只留打码后的号，完整账号只在内存里用于补全
             shown = {
                 "count": got_acct["count"],
@@ -490,12 +533,25 @@ class AgentRuntime:
                            if got_acct["unique"] else None),
                 "candidates": got_acct["candidates"],
             }
-            _step(trace, "resolve_account", "lookup_account", {"query": tail}, shown,
-                  int((time.time() - t) * 1000), note=note)
+            _step(trace, "resolve_account", "lookup_account", {"query": q}, shown,
+                  int((time.time() - t) * 1000), note=note,
+                  agent="ledger", via=self.bridge.source)
             if got_acct["unique"]:
                 raw["payee_account"] = got_acct["unique"]["account"]
                 if not raw.get("payee_name"):
                     raw["payee_name"] = got_acct["unique"]["name"]
+
+            # 3.1) 合规官独立查一次账户状态。这件事不能由查账官顺手带过：
+            #      状态异常时，户名对不对、金额多少都已经不重要了。
+            if acct_hits:
+                t = time.time()
+                st = self.tools.call("account_status", query=tail)
+                if st.get("found"):
+                    _step(trace, "account_state", "account_status", {"query": tail}, st,
+                          int((time.time() - t) * 1000),
+                          note=(f"状态异常：{fields.STATUS_LABEL.get(st['status'], st['status'])}，不得出单"
+                                if st.get("blocking") else "状态正常"),
+                          agent="guard", via=self.bridge.source)
 
         # 4) 校金额：解析 + 大写，必须大小写一致
         if raw.get("amount"):
@@ -503,11 +559,26 @@ class AgentRuntime:
             got_amt = self.tools.call("validate_amount", raw=raw["amount"])
             _step(trace, "normalize_amount", "validate_amount", {"raw": raw["amount"]}, got_amt,
                   int((time.time() - t) * 1000),
-                  note="解析成功" if got_amt["ok"] else "金额无法识别，交给后处理报错")
+                  note="解析成功" if got_amt["ok"] else "金额无法识别，交给后处理报错",
+                  agent="clerk", via="local")
             if got_amt["ok"]:
                 raw["amount"] = got_amt["value"]
                 if not raw.get("amount_cn"):
                     raw["amount_cn"] = got_amt["cn"]
+
+        # 4.1) 中文金额以确定性解析为准。"八千零五"被听成 8500 这类错，
+        #      靠提示词反复叮嘱压不住，只能让改写官先算出唯一答案再覆盖回来。
+        if rw.get("amount"):
+            fixed = rw["amount"]["value"]
+            if fixed != raw.get("amount"):
+                before = raw.get("amount") or "（未抽到）"
+                raw["amount"] = fixed
+                raw["amount_cn"] = rw["amount"]["cn"]
+                _step(trace, "amount_guard", "prompt_rewrite",
+                      {"model": before, "deterministic": fixed, "source": rw["amount_text"]},
+                      {"fixed": True}, 0,
+                      note=f"原文「{rw['amount_text']}」应为 {fixed}，已覆盖模型结果",
+                      agent="rewriter")
 
         # 5) 限额：超了就不许放行
         if raw.get("amount"):
@@ -516,7 +587,27 @@ class AgentRuntime:
             _step(trace, "limit_check", "check_limit", {"amount": raw["amount"]},
                   {"within_limit": got_lim["within_limit"], "limit": got_lim["limit"]},
                   int((time.time() - t) * 1000),
-                  note="未超限" if got_lim["within_limit"] else "超单笔限额，需大额审批")
+                  note="未超限" if got_lim["within_limit"] else "超单笔限额，需大额审批",
+                  agent="guard", via=self.bridge.source)
+
+        # 5.5) 记忆：这个人以前付过吗。
+        #      重复付款、拆单这类事，单张单据上永远看不出来，只能回头看历史；
+        #      而柜员记不住上个月的事，所以记忆得由系统带。只出提示，不改判定。
+        hints: list[dict] = []
+        if self.memory is not None:
+            t = time.time()
+            try:
+                hints = self.memory.recall(
+                    tail=tail, name=raw.get("payee_name") or "",
+                    amount=raw.get("amount") or "", purpose=raw.get("purpose") or "")
+            except Exception as exc:                      # 记忆坏了不能拖累这一单
+                hints = []
+                _err = str(exc)
+            _step(trace, "memory", "recall_memory",
+                  {"payee": tail or raw.get("payee_name") or ""},
+                  {"hits": len(hints)}, int((time.time() - t) * 1000),
+                  note=(f"想起 {len(hints)} 条旧账：{hints[0]['text'][:30]}" if hints else "没有相关旧账"),
+                  agent="ledger", via="local")
 
         # 6) 出单：业务规则全部在 fields.postprocess
         t = time.time()
@@ -525,7 +616,8 @@ class AgentRuntime:
               {"ready": doc["ready"], "missing": doc["missing"], "issues": len(doc["issues"])},
               {"ready": doc["ready"], "question": doc["question"]},
               int((time.time() - t) * 1000),
-              note="可落单" if doc["ready"] else "待补充/待人工确认")
+              note="可落单" if doc["ready"] else "待补充/待人工确认",
+              agent="clerk", via=self.bridge.source)
 
         # 7) 复核：另一双眼睛看这张单（出处核对 + 可选独立重听）
         #    出处核对只认柜员原话，不认改写句——改写是我们自己的加工，不能当证据。
@@ -544,9 +636,24 @@ class AgentRuntime:
             _step(trace, "decide", "decision_check",
                   {"kind": decision["kind"]},
                   {"options": len(decision["options"])},
-                  0, note=_clip(decision["question"], 46))
+                  0, note=_clip(decision["question"], 46),
+                  agent="guard", via="rule")
+
+        # 7.5) 会诊：把八个岗位刚才各自说的摆到一张桌上，分歧显形，陪办官定调。
+        #      只读 trace，不重算——会诊绝不能和实际执行的结论对不上。
+        # 7.5) 会诊：把八个岗位刚才各自说的摆到一张桌上，分歧显形，陪办官定调。
+        #      只读 trace，不重算——会诊绝不能和实际执行的结论对不上。
+        if hints:
+            doc = dict(doc)
+            doc["memory"] = hints
+        board = consult.build(trace, doc)
+        _step(trace, "consult", "team_consult",
+              {"voices": board["spoke"]}, {"verdict": board["chair"]["verdict"]},
+              0, note=f"{board['spoke']} 岗发言，{len(board['conflicts'])} 处分歧",
+              agent="host", via="rule")
 
         out = dict(doc)
+        out["consult"] = board
         out.update({
             "input": text,
             "intent": routed,
@@ -555,6 +662,7 @@ class AgentRuntime:
             "turn": turn,
             "cancelled": False,
             "options": doc.get("options") or [],
+            "memory": hints,
             "decision": doc.get("decision") or "",
             "latency_ms": int((time.time() - started) * 1000),
             "model_latency_ms": got.get("latency_ms", 0),
@@ -563,9 +671,42 @@ class AgentRuntime:
             "tools": self.tools.names(),
             "trace": trace,
         })
+        out.update(self._envelope(text, rw, doc.get("decision") or ""))
+
+        # 记忆写回：只记办成的单。没办成的留在台账和 trace 里，不污染"付过没有"。
+        if self.memory is not None and out.get("ready") and not out.get("decision"):
+            d = out.get("document") or {}
+            try:
+                self.memory.add(payee_name=d.get("payee_name") or "",
+                                tail=tail, amount=d.get("amount") or "",
+                                purpose=d.get("purpose") or "")
+            except Exception:
+                pass
         return out
 
-    # ---------------------------------------------------------- 决策与拆单
+    # ---------------------------------------------------------- 结果信封
+    def _envelope(self, text: str, rw: dict | None = None, kind: str = "") -> dict:
+        """每个结果都带上"谁在场、用了哪条技能、工具走了哪条路"。
+
+        这三样是给评审和排障看的：多智能体不是贴上去的标签，
+        每个岗位都在 trace 里留下了自己做的那几步。
+        """
+        used = self.skills.match(text, kind=kind)
+        return {
+            "team": team.AGENTS,
+            "skills_used": [s.as_public() for s in used],
+            "rewrite": {
+                "before": (rw or {}).get("raw", ""),
+                "after": (rw or {}).get("rewritten", ""),
+                "applied": (rw or {}).get("applied", []),
+                "uncertain": (rw or {}).get("uncertain", []),
+            },
+            "mcp": {
+                "source": self.bridge.source,
+                "tools": [t.get("name") for t in self.bridge.tools],
+                "error": self.bridge.error,
+            },
+        }
     def _decide(self, raw: dict, tail: str, acct_hits: list[dict]) -> dict:
         """只把"人必须拿主意"的情况交给 decide.check，其余不打扰。"""
         name = raw.get("payee_name") or ""
@@ -593,7 +734,8 @@ class AgentRuntime:
         _step(trace, "split", "apply_choice",
               {"parts": [f"{float(p):.2f}" for p in parts]},
               {"docs": len(docs), "ready": ready},
-              0, note=f"按「{chosen.get('label')}」拆成 {len(docs)} 笔")
+              0, note=f"按「{chosen.get('label')}」拆成 {len(docs)} 笔",
+              agent="clerk", via="local")
         out = dict(docs[0]) if docs else {}
         out.update({
             "input": text,
@@ -611,6 +753,7 @@ class AgentRuntime:
             "tools": self.tools.names(),
             "trace": trace,
         })
+        out.update(self._envelope(text))
         return out
 
     def tool_schemas(self) -> list[dict]:

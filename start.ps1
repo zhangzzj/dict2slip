@@ -1,4 +1,4 @@
-# 一言成单 Dict2Slip · 本地开发启动（Windows）
+# 鉴付 Dict2Slip · 本地开发启动（Windows）
 # 无 GPU 时的链路自测：.\start.ps1 -Mock
 # 已在本机或远程跑起 SGLang 时：.\start.ps1 -BaseUrl http://127.0.0.1:30000
 param(

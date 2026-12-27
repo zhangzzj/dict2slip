@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "note": "比赛演示用应付台账（mock），不对接任何真实业务系统，不产生真实交易",
+    "period": "2026-12",
+    "currency": "CNY"
+  },
+  "items": [
+    {"id": "P-2601", "due": "2026-12-26", "payee_name": "王建国", "payee_account": "6222021001234568842", "amount": "32000.00", "purpose": "货款", "status": "open"},
+    {"id": "P-2602", "due": "2026-12-27", "payee_name": "张伟", "payee_account": "6228480012345678901", "amount": "8005.00", "purpose": "工资", "status": "open"},
+    {"id": "P-2603", "due": "2026-12-27", "payee_name": "顾长风", "payee_account": "6222021001112223334", "amount": "5000.00", "purpose": "货款", "status": "open"},
+    {"id": "P-2604", "due": "2026-12-28", "payee_name": "沈月华", "payee_account": "6217003800077889900", "amount": "2000.00", "purpose": "备用金", "status": "open"},
+    {"id": "P-2605", "due": "2026-12-29", "payee_name": "吴涛", "payee_account": "6217003000445566778", "amount": "5200000.00", "purpose": "货款", "status": "open"},
+    {"id": "P-2606", "due": "2026-12-29", "payee_name": "周慧", "payee_account": "6217211000112233445", "amount": "2300.00", "purpose": "报销", "status": "open"},
+    {"id": "P-2607", "due": "2026-12-30", "payee_name": "郑晓东", "payee_account": "6217212000334455667", "amount": "3500.00", "purpose": "保证金", "status": "open", "note": "对方发来的付款指令，卡号照录"},
+    {"id": "P-2608", "due": "2026-12-30", "payee_name": "何静", "payee_account": "6217003800099887766", "amount": "3000.00", "purpose": "工资", "status": "paid", "paid_at": "2026-08-03", "voucher_no": "D2S-20260803-0117"},
+    {"id": "P-2609", "due": "2026-12-31", "payee_name": "陈美玲", "payee_account": "6212261600001112233", "amount": "12000.00", "purpose": "备用金", "status": "open"},
+    {"id": "P-2610", "due": "2026-12-31", "payee_name": "刘强", "payee_account": "6226090012345678899", "amount": "680.00", "purpose": "运费", "status": "open"},
+    {"id": "P-2611", "due": "2026-12-31", "payee_name": "马丽", "payee_account": "6214830099887700001", "amount": "1500.00", "purpose": "服务费", "status": "open", "note": "卡号由业务员手抄录入"}
+  ]
+}

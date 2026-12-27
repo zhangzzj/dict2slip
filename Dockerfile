@@ -13,7 +13,7 @@ ARG BASE_IMAGE=amd-sglang-requires-digest
 FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="dict2slip" \
-      org.opencontainers.image.description="一言成单 · 口述转账填单 Agent（Build on SGLang 参赛作品）" \
+      org.opencontainers.image.description="鉴付 · 柜面代办多智能体（Build on SGLang 参赛作品）" \
       org.opencontainers.image.source="https://github.com/zhangzzj/dict2slip"
 
 ENV PYTHONUNBUFFERED=1 \

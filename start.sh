@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一言成单 Dict2Slip · 一键启动
+# 鉴付 Dict2Slip · 一键启动
 #
 #   MODE=mock  ./start.sh          # 无 GPU，规则替身，只用于界面/链路自测
 #   MODE=model ./start.sh          # 比赛正式模式：拉起 SGLang + 应用
