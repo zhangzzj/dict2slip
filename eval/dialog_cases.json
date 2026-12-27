@@ -1,0 +1,61 @@
+[
+  {
+    "id": "D01",
+    "note": "先说人和用途，补充金额与尾号",
+    "turns": ["转给王建国，货款", "八千零五，尾号8842那张卡"],
+    "ready": true,
+    "expect": {"payee_name": "王建国", "tail": "8842", "amount": "8005.00", "purpose": "货款"}
+  },
+  {
+    "id": "D02",
+    "note": "撞号账户之一，靠户名消歧后补齐金额",
+    "turns": ["给李秀兰转，房租", "七百零五，尾号8842"],
+    "ready": true,
+    "expect": {"payee_name": "李秀兰", "tail": "8842", "amount": "705.00", "purpose": "房租"}
+  },
+  {
+    "id": "D03",
+    "note": "尾号 8842 撞号，不给户名就必须问，补了户名才放行",
+    "turns": ["打三千，尾号8842，货款", "是王建国那个"],
+    "ready": true,
+    "expect": {"payee_name": "王建国", "tail": "8842", "amount": "3000.00"}
+  },
+  {
+    "id": "D04",
+    "note": "已出单后改金额，新值必须覆盖旧值",
+    "turns": ["给王建国打八千零五，尾号8842，货款"],
+    "correction": "金额改成八千五，我记错了",
+    "ready": true,
+    "expect": {"payee_name": "王建国", "tail": "8842", "amount": "8500.00"}
+  },
+  {
+    "id": "D05",
+    "note": "先报超限额金额，再改到限额内",
+    "turns": ["给张伟打六百万，尾号8901，货款"],
+    "correction": "改成五万，货款",
+    "ready": true,
+    "expect": {"payee_name": "张伟", "tail": "8901", "amount": "50000.00", "purpose": "货款"}
+  },
+  {
+    "id": "D06",
+    "note": "缺用途，补一句即可落单",
+    "turns": ["给王建国打三万二，尾号8842"],
+    "correction": "用途货款",
+    "ready": true,
+    "expect": {"payee_name": "王建国", "tail": "8842", "amount": "32000.00", "purpose": "货款"}
+  },
+  {
+    "id": "D07",
+    "note": "缺账号，分开说两句",
+    "turns": ["给张伟打五千，货款", "尾号8901"],
+    "ready": true,
+    "expect": {"payee_name": "张伟", "tail": "8901", "amount": "5000.00", "purpose": "货款"}
+  },
+  {
+    "id": "D08",
+    "note": "三轮：缺账号 → 缺用途 → 落单",
+    "turns": ["给何静打三千", "尾号7766", "用途工资"],
+    "ready": true,
+    "expect": {"payee_name": "何静", "tail": "7766", "amount": "3000.00", "purpose": "工资"}
+  }
+]

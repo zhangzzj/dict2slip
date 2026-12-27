@@ -19,10 +19,12 @@ from . import fields
 from .accounts import AccountBook
 from .agent import AGENT_VERSION, AgentRuntime
 from .brain import Brain, ModelError
+from .session import SessionStore
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 MAX_BATCH = 50
+MAX_TURNS = 8
 
 
 class App:
@@ -30,16 +32,42 @@ class App:
         self.brain = brain
         self.book = book
         self.runtime = AgentRuntime(brain, book)
+        self.sessions = SessionStore()
         self.pool = ThreadPoolExecutor(max_workers=batch_workers)
 
-    def fill(self, text: str, ctx: dict | None = None) -> dict:
+    def fill(self, text: str, ctx: dict | None = None, sid: str | None = None) -> dict:
+        """单笔填单。带 session_id 时走多轮：追问 → 补充 → 出单/改单。"""
         text = (text or "").strip()
         if not text:
-            return {"input": "", "error": "口述内容为空", "ready": False}
+            return {"input": "", "error": "口述内容为空", "ready": False, "done": False}
+        if not sid:
+            out = self._safe_fill(text, ctx)
+            out.setdefault("done", bool(out.get("ready")))
+            return out
+        st = self.sessions.append(sid, text)
+        if st["turns"] > MAX_TURNS:
+            self.sessions.drop(sid)
+            return {"input": text, "error": f"同一单超过 {MAX_TURNS} 轮仍未补齐，已结束，请重新开单",
+                    "ready": False, "done": False, "session_id": sid}
+        merged = SessionStore.merged_text(st)
+        out = self._safe_fill(merged, ctx, known=st.get("known") or {}, turn=st["turns"])
+        out["session_id"] = sid
+        out["turn"] = st["turns"]
+        out["done"] = bool(out.get("ready")) and not out.get("error")
+        # 出单后仍保留会话：柜面最常见的是"金额说错了，改一下"，
+        # 保留才能带着已确认字段继续纠正；要开新单由调用方换一个 session_id。
+        st["known"] = {k: v for k, v in (out.get("document") or {}).items() if v}
+        st["status"] = "done" if out["done"] else "need_info"
+        self.sessions.put(sid, st)
+        return out
+
+    def _safe_fill(self, text: str, ctx: dict | None = None,
+                   known: dict | None = None, turn: int = 1) -> dict:
         try:
-            return self.runtime.fill(text, ctx or self.book.payer_context)
+            return self.runtime.fill(text, ctx or self.book.payer_context, known=known, turn=turn)
         except ModelError as exc:
-            return {"input": text, "error": str(exc), "ready": False, "mode": "mock" if self.brain.mock else "model"}
+            return {"input": text, "error": str(exc), "ready": False,
+                    "mode": "mock" if self.brain.mock else "model"}
 
     def batch(self, texts: list[str]) -> dict:
         started = time.time()
@@ -118,6 +146,9 @@ def make_handler(app: App):
             if path == "/api/agent/tools":
                 self._json({"agent": AGENT_VERSION, "tools": app.runtime.tool_schemas()})
                 return
+            if path == "/api/sessions":
+                self._json(app.sessions.stats())
+                return
             if path == "/api/accounts":
                 q = (parse_qs(parsed.query).get("q") or [""])[0]
                 self._json({"accounts": [app.book.as_public(a) for a in app.book.search(q)]})
@@ -129,7 +160,7 @@ def make_handler(app: App):
             path = urlparse(self.path).path
             body = self._body()
             if path == "/api/fill":
-                self._json(app.fill(body.get("text", "")))
+                self._json(app.fill(body.get("text", ""), sid=body.get("session_id") or None))
                 return
             if path == "/api/batch":
                 texts = body.get("texts") or []

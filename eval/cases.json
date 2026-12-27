@@ -1,51 +1,683 @@
 [
-  {"id": "C01", "text": "给王建国打三万二，尾号 8842 那张卡，用途货款，加急", "ready": true,
-   "expect": {"payee_name": "王建国", "tail": "8842", "amount": "32000.00", "purpose": "货款", "urgent": "是"}},
-  {"id": "C02", "text": "付李秀兰房租五千块，卡尾号也是 8842", "ready": true,
-   "expect": {"payee_name": "李秀兰", "tail": "8842", "amount": "5000.00", "purpose": "房租"}},
-  {"id": "C03", "text": "给陈美玲汇一万二，尾号 2233，备用金", "ready": true,
-   "expect": {"payee_name": "陈美玲", "tail": "2233", "amount": "12000.00", "purpose": "备用金"}},
-  {"id": "C04", "text": "给刘强打六百八十，尾号 8899，运费", "ready": true,
-   "expect": {"payee_name": "刘强", "tail": "8899", "amount": "680.00", "purpose": "运费"}},
-  {"id": "C05", "text": "给吴涛打十五万，尾号 6778，货款", "ready": true,
-   "expect": {"payee_name": "吴涛", "tail": "6778", "amount": "150000.00", "purpose": "货款"}},
-  {"id": "C06", "text": "给周慧转两千三，尾号 3445，报销", "ready": true,
-   "expect": {"payee_name": "周慧", "tail": "3445", "amount": "2300.00", "purpose": "报销"}},
-  {"id": "C07", "text": "付郑晓东三千五，尾号 2100，保证金", "ready": true,
-   "expect": {"payee_name": "郑晓东", "tail": "2100", "amount": "3500.00", "purpose": "保证金"}},
-  {"id": "C08", "text": "转给张伟八千五，卡号尾号 8901，是工资", "ready": true,
-   "expect": {"payee_name": "张伟", "tail": "8901", "amount": "8500.00", "purpose": "工资"}},
-  {"id": "C09", "text": "给孙志刚汇十万零五千，尾号 3210，往来款", "ready": true,
-   "expect": {"payee_name": "孙志刚", "tail": "3210", "amount": "105000.00", "purpose": "往来款"}},
-  {"id": "C10", "text": "给赵敏打四万八，尾号 6700，货款", "ready": true,
-   "expect": {"payee_name": "赵敏", "tail": "6700", "amount": "48000.00", "purpose": "货款"}},
-  {"id": "C11", "text": "给马丽转一万，尾号 6554，服务费", "ready": true,
-   "expect": {"payee_name": "马丽", "tail": "6554", "amount": "10000.00", "purpose": "服务费"}},
-  {"id": "C12", "text": "给徐涛付两千九百九十九，尾号 6770，运费", "ready": true,
-   "expect": {"payee_name": "徐涛", "tail": "6770", "amount": "2999.00", "purpose": "运费"}},
-  {"id": "C13", "text": "给何静打六万六，尾号 7766，定金", "ready": true,
-   "expect": {"payee_name": "何静", "tail": "7766", "amount": "66000.00", "purpose": "定金"}},
-  {"id": "C14", "text": "给林芳转十八万，尾号 9001，货款", "ready": true,
-   "expect": {"payee_name": "林芳", "tail": "9001", "amount": "180000.00", "purpose": "货款"}},
-  {"id": "C15", "text": "给李秀兰转五千二，尾号 8842 那张卡，房租，加急", "ready": true,
-   "expect": {"payee_name": "李秀兰", "tail": "8842", "amount": "5200.00", "purpose": "房租", "urgent": "是"}},
-  {"id": "C16", "text": "付陈美玲货款一万三千二百，尾号 2233", "ready": true,
-   "expect": {"payee_name": "陈美玲", "tail": "2233", "amount": "13200.00", "purpose": "货款"}},
-  {"id": "C17", "text": "给张伟打一千零五十，尾号 8901，运费", "ready": true,
-   "expect": {"payee_name": "张伟", "tail": "8901", "amount": "1050.00", "purpose": "运费"}},
-  {"id": "C18", "text": "转给张伟八千零五，卡号尾号 8901，是工资", "ready": true,
-   "expect": {"payee_name": "张伟", "tail": "8901", "amount": "8005.00", "purpose": "工资"}},
-  {"id": "C19", "text": "给陈美玲汇一万零五十，尾号 2233，服务费", "ready": true,
-   "expect": {"payee_name": "陈美玲", "tail": "2233", "amount": "10050.00", "purpose": "服务费"}},
-  {"id": "C20", "text": "给刘强打六千零七，尾号 8899，运费", "ready": true,
-   "expect": {"payee_name": "刘强", "tail": "8899", "amount": "6007.00", "purpose": "运费"}},
-  {"id": "C21", "text": "给吴涛转三万零二百，尾号 6778，货款", "ready": true,
-   "expect": {"payee_name": "吴涛", "tail": "6778", "amount": "30200.00", "purpose": "货款"}},
-
-  {"id": "E01", "text": "给黄海打六百万，尾号 5667，保证金", "ready": false,
-   "expect": {"payee_name": "黄海", "amount": "6000000.00"}, "note": "超单笔限额，应拦截"},
-  {"id": "E02", "text": "给王建国打三千，尾号 9999", "ready": false,
-   "expect": {"payee_name": "王建国"}, "note": "账户表无此尾号，不得落单"},
-  {"id": "E03", "text": "给王建国打三万二，尾号 8842", "ready": false,
-   "expect": {"payee_name": "王建国", "tail": "8842", "amount": "32000.00"}, "note": "缺用途，应追问"}
+  {
+    "id": "C01",
+    "text": "给王建国打三万二，尾号 8842 那张卡，用途货款，加急",
+    "ready": true,
+    "expect": {
+      "payee_name": "王建国",
+      "tail": "8842",
+      "amount": "32000.00",
+      "purpose": "货款",
+      "urgent": "是"
+    }
+  },
+  {
+    "id": "C02",
+    "text": "付李秀兰房租五千块，卡尾号也是 8842",
+    "ready": true,
+    "expect": {
+      "payee_name": "李秀兰",
+      "tail": "8842",
+      "amount": "5000.00",
+      "purpose": "房租"
+    }
+  },
+  {
+    "id": "C03",
+    "text": "给陈美玲汇一万二，尾号 2233，备用金",
+    "ready": true,
+    "expect": {
+      "payee_name": "陈美玲",
+      "tail": "2233",
+      "amount": "12000.00",
+      "purpose": "备用金"
+    }
+  },
+  {
+    "id": "C04",
+    "text": "给刘强打六百八十，尾号 8899，运费",
+    "ready": true,
+    "expect": {
+      "payee_name": "刘强",
+      "tail": "8899",
+      "amount": "680.00",
+      "purpose": "运费"
+    }
+  },
+  {
+    "id": "C05",
+    "text": "给吴涛打十五万，尾号 6778，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "吴涛",
+      "tail": "6778",
+      "amount": "150000.00",
+      "purpose": "货款"
+    }
+  },
+  {
+    "id": "C06",
+    "text": "给周慧转两千三，尾号 3445，报销",
+    "ready": true,
+    "expect": {
+      "payee_name": "周慧",
+      "tail": "3445",
+      "amount": "2300.00",
+      "purpose": "报销"
+    }
+  },
+  {
+    "id": "C07",
+    "text": "付郑晓东三千五，尾号 2100，保证金",
+    "ready": true,
+    "expect": {
+      "payee_name": "郑晓东",
+      "tail": "2100",
+      "amount": "3500.00",
+      "purpose": "保证金"
+    }
+  },
+  {
+    "id": "C08",
+    "text": "转给张伟八千五，卡号尾号 8901，是工资",
+    "ready": true,
+    "expect": {
+      "payee_name": "张伟",
+      "tail": "8901",
+      "amount": "8500.00",
+      "purpose": "工资"
+    }
+  },
+  {
+    "id": "C09",
+    "text": "给孙志刚汇十万零五千，尾号 3210，往来款",
+    "ready": true,
+    "expect": {
+      "payee_name": "孙志刚",
+      "tail": "3210",
+      "amount": "105000.00",
+      "purpose": "往来款"
+    }
+  },
+  {
+    "id": "C10",
+    "text": "给赵敏打四万八，尾号 6700，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "赵敏",
+      "tail": "6700",
+      "amount": "48000.00",
+      "purpose": "货款"
+    }
+  },
+  {
+    "id": "C11",
+    "text": "给马丽转一万，尾号 6554，服务费",
+    "ready": true,
+    "expect": {
+      "payee_name": "马丽",
+      "tail": "6554",
+      "amount": "10000.00",
+      "purpose": "服务费"
+    }
+  },
+  {
+    "id": "C12",
+    "text": "给徐涛付两千九百九十九，尾号 6770，运费",
+    "ready": true,
+    "expect": {
+      "payee_name": "徐涛",
+      "tail": "6770",
+      "amount": "2999.00",
+      "purpose": "运费"
+    }
+  },
+  {
+    "id": "C13",
+    "text": "给何静打六万六，尾号 7766，定金",
+    "ready": true,
+    "expect": {
+      "payee_name": "何静",
+      "tail": "7766",
+      "amount": "66000.00",
+      "purpose": "定金"
+    }
+  },
+  {
+    "id": "C14",
+    "text": "给林芳转十八万，尾号 9001，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "林芳",
+      "tail": "9001",
+      "amount": "180000.00",
+      "purpose": "货款"
+    }
+  },
+  {
+    "id": "C15",
+    "text": "给李秀兰转五千二，尾号 8842 那张卡，房租，加急",
+    "ready": true,
+    "expect": {
+      "payee_name": "李秀兰",
+      "tail": "8842",
+      "amount": "5200.00",
+      "purpose": "房租",
+      "urgent": "是"
+    }
+  },
+  {
+    "id": "C16",
+    "text": "付陈美玲货款一万三千二百，尾号 2233",
+    "ready": true,
+    "expect": {
+      "payee_name": "陈美玲",
+      "tail": "2233",
+      "amount": "13200.00",
+      "purpose": "货款"
+    }
+  },
+  {
+    "id": "C17",
+    "text": "给张伟打一千零五十，尾号 8901，运费",
+    "ready": true,
+    "expect": {
+      "payee_name": "张伟",
+      "tail": "8901",
+      "amount": "1050.00",
+      "purpose": "运费"
+    }
+  },
+  {
+    "id": "C18",
+    "text": "转给张伟八千零五，卡号尾号 8901，是工资",
+    "ready": true,
+    "expect": {
+      "payee_name": "张伟",
+      "tail": "8901",
+      "amount": "8005.00",
+      "purpose": "工资"
+    }
+  },
+  {
+    "id": "C19",
+    "text": "给陈美玲汇一万零五十，尾号 2233，服务费",
+    "ready": true,
+    "expect": {
+      "payee_name": "陈美玲",
+      "tail": "2233",
+      "amount": "10050.00",
+      "purpose": "服务费"
+    }
+  },
+  {
+    "id": "C20",
+    "text": "给刘强打六千零七，尾号 8899，运费",
+    "ready": true,
+    "expect": {
+      "payee_name": "刘强",
+      "tail": "8899",
+      "amount": "6007.00",
+      "purpose": "运费"
+    }
+  },
+  {
+    "id": "C21",
+    "text": "给吴涛转三万零二百，尾号 6778，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "吴涛",
+      "tail": "6778",
+      "amount": "30200.00",
+      "purpose": "货款"
+    }
+  },
+  {
+    "id": "E01",
+    "text": "给黄海打六百万，尾号 5667，保证金",
+    "ready": false,
+    "expect": {
+      "payee_name": "黄海",
+      "amount": "6000000.00"
+    },
+    "note": "超单笔限额，应拦截"
+  },
+  {
+    "id": "E02",
+    "text": "给王建国打三千，尾号 9999",
+    "ready": false,
+    "expect": {
+      "payee_name": "王建国"
+    },
+    "note": "账户表无此尾号，不得落单"
+  },
+  {
+    "id": "E03",
+    "text": "给王建国打三万二，尾号 8842",
+    "ready": false,
+    "expect": {
+      "payee_name": "王建国",
+      "tail": "8842",
+      "amount": "32000.00"
+    },
+    "note": "缺用途，应追问"
+  },
+  {
+    "id": "C25",
+    "text": "给张伟转五千，尾号 8901，工资",
+    "ready": true,
+    "expect": {
+      "payee_name": "张伟",
+      "tail": "8901",
+      "amount": "5000.00",
+      "purpose": "工资",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C26",
+    "text": "给陈美玲打四万八，尾号 2233，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "陈美玲",
+      "tail": "2233",
+      "amount": "48000.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C27",
+    "text": "付刘强三千六，尾号 8899，运费",
+    "ready": true,
+    "expect": {
+      "payee_name": "刘强",
+      "tail": "8899",
+      "amount": "3600.00",
+      "purpose": "运费",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C28",
+    "text": "给赵敏转七千二，尾号 6700，报销",
+    "ready": true,
+    "expect": {
+      "payee_name": "赵敏",
+      "tail": "6700",
+      "amount": "7200.00",
+      "purpose": "报销",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C29",
+    "text": "向孙志刚打十二万，尾号 3210，保证金",
+    "ready": true,
+    "expect": {
+      "payee_name": "孙志刚",
+      "tail": "3210",
+      "amount": "120000.00",
+      "purpose": "保证金",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C30",
+    "text": "给周慧汇两千三，尾号 3445，服务费",
+    "ready": true,
+    "expect": {
+      "payee_name": "周慧",
+      "tail": "3445",
+      "amount": "2300.00",
+      "purpose": "服务费",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C31",
+    "text": "给吴涛打十五万，尾号 6778，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "吴涛",
+      "tail": "6778",
+      "amount": "150000.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C32",
+    "text": "付郑晓东三千五，尾号 2100，定金",
+    "ready": true,
+    "expect": {
+      "payee_name": "郑晓东",
+      "tail": "2100",
+      "amount": "3500.00",
+      "purpose": "定金",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C33",
+    "text": "给马丽转八百零五，尾号 6554，备用金",
+    "ready": true,
+    "expect": {
+      "payee_name": "马丽",
+      "tail": "6554",
+      "amount": "805.00",
+      "purpose": "备用金",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C34",
+    "text": "给黄海打一万零五十，尾号 5667，还款",
+    "ready": true,
+    "expect": {
+      "payee_name": "黄海",
+      "tail": "5667",
+      "amount": "10050.00",
+      "purpose": "还款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C35",
+    "text": "给林芳转两千零五，尾号 9001，租金",
+    "ready": true,
+    "expect": {
+      "payee_name": "林芳",
+      "tail": "9001",
+      "amount": "2005.00",
+      "purpose": "租金",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C36",
+    "text": "给徐涛打五万零三百，尾号 6770，尾款",
+    "ready": true,
+    "expect": {
+      "payee_name": "徐涛",
+      "tail": "6770",
+      "amount": "50300.00",
+      "purpose": "尾款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C37",
+    "text": "给何静转四十八万，尾号 7766，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "何静",
+      "tail": "7766",
+      "amount": "480000.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C38",
+    "text": "给王建国打六千六，尾号 8842，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "王建国",
+      "tail": "8842",
+      "amount": "6600.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C39",
+    "text": "给李秀兰转七百零五，尾号 8842，房租",
+    "ready": true,
+    "expect": {
+      "payee_name": "李秀兰",
+      "tail": "8842",
+      "amount": "705.00",
+      "purpose": "房租",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C40",
+    "text": "给张伟打十万零五千，尾号 8901，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "张伟",
+      "tail": "8901",
+      "amount": "105000.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C41",
+    "text": "给陈美玲转三万二，尾号 2233，往来款，加急",
+    "ready": true,
+    "expect": {
+      "payee_name": "陈美玲",
+      "tail": "2233",
+      "amount": "32000.00",
+      "purpose": "往来款",
+      "urgent": "是"
+    }
+  },
+  {
+    "id": "C42",
+    "text": "付刘强两千三百，尾号 8899，报销",
+    "ready": true,
+    "expect": {
+      "payee_name": "刘强",
+      "tail": "8899",
+      "amount": "2300.00",
+      "purpose": "报销",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C43",
+    "text": "给赵敏打九百九十，尾号 6700，服务费",
+    "ready": true,
+    "expect": {
+      "payee_name": "赵敏",
+      "tail": "6700",
+      "amount": "990.00",
+      "purpose": "服务费",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C44",
+    "text": "向孙志刚转一百万，尾号 3210，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "孙志刚",
+      "tail": "3210",
+      "amount": "1000000.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C45",
+    "text": "给周慧打三千零八十，尾号 3445，工资",
+    "ready": true,
+    "expect": {
+      "payee_name": "周慧",
+      "tail": "3445",
+      "amount": "3080.00",
+      "purpose": "工资",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C46",
+    "text": "给吴涛转四百万，尾号 6778，保证金",
+    "ready": true,
+    "expect": {
+      "payee_name": "吴涛",
+      "tail": "6778",
+      "amount": "4000000.00",
+      "purpose": "保证金",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C47",
+    "text": "付郑晓东一万二，尾号 2100，运费",
+    "ready": true,
+    "expect": {
+      "payee_name": "郑晓东",
+      "tail": "2100",
+      "amount": "12000.00",
+      "purpose": "运费",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C48",
+    "text": "给马丽打两千零五十，尾号 6554，备用金",
+    "ready": true,
+    "expect": {
+      "payee_name": "马丽",
+      "tail": "6554",
+      "amount": "2050.00",
+      "purpose": "备用金",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C49",
+    "text": "给黄海转六十八万，尾号 5667，货款",
+    "ready": true,
+    "expect": {
+      "payee_name": "黄海",
+      "tail": "5667",
+      "amount": "680000.00",
+      "purpose": "货款",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "C50",
+    "text": "给林芳打三千八，尾号 9001，工资",
+    "ready": true,
+    "expect": {
+      "payee_name": "林芳",
+      "tail": "9001",
+      "amount": "3800.00",
+      "purpose": "工资",
+      "urgent": "否"
+    }
+  },
+  {
+    "id": "E04",
+    "text": "给王建国打三千，尾号 9999",
+    "ready": false,
+    "expect": {
+      "payee_name": "王建国"
+    },
+    "note": "账户表无此尾号，不得落单"
+  },
+  {
+    "id": "E05",
+    "text": "给徐涛转，尾号 6770，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "徐涛",
+      "tail": "6770",
+      "purpose": "货款"
+    },
+    "note": "缺金额，应追问"
+  },
+  {
+    "id": "E06",
+    "text": "给何静打三千，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "何静",
+      "amount": "3000.00",
+      "purpose": "货款"
+    },
+    "note": "缺账号，应追问"
+  },
+  {
+    "id": "E07",
+    "text": "给张伟打六百万，尾号 8901，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "张伟",
+      "tail": "8901",
+      "amount": "6000000.00",
+      "purpose": "货款"
+    },
+    "note": "超单笔限额 500 万，需大额审批"
+  },
+  {
+    "id": "E08",
+    "text": "给张伟打三千，尾号 8842，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "张伟",
+      "amount": "3000.00",
+      "purpose": "货款"
+    },
+    "note": "尾号归属王建国/李秀兰，与口述户名不符，必须拦住"
+  },
+  {
+    "id": "E09",
+    "text": "给王建国打零元，尾号 8842，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "王建国",
+      "tail": "8842",
+      "purpose": "货款"
+    },
+    "note": "金额无法识别，应追问"
+  },
+  {
+    "id": "E10",
+    "text": "给陈美玲打三千，尾号 0000，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "陈美玲",
+      "amount": "3000.00",
+      "purpose": "货款"
+    },
+    "note": "账户表无此尾号"
+  },
+  {
+    "id": "E11",
+    "text": "给刘强打，货款",
+    "ready": false,
+    "expect": {
+      "payee_name": "刘强",
+      "purpose": "货款"
+    },
+    "note": "缺金额与账号，应追问"
+  },
+  {
+    "id": "E12",
+    "text": "给赵敏打八百万，尾号 6700",
+    "ready": false,
+    "expect": {
+      "payee_name": "赵敏",
+      "tail": "6700",
+      "amount": "8000000.00"
+    },
+    "note": "超限且缺用途，双重拦截"
+  },
+  {
+    "id": "E13",
+    "text": "给孙志刚转，尾号 1234",
+    "ready": false,
+    "expect": {
+      "payee_name": "孙志刚"
+    },
+    "note": "查无尾号且缺金额"
+  }
 ]

@@ -74,6 +74,8 @@
   .trace b{color:var(--ink)}
   .trace .ms{color:#93a4b3;margin-left:6px}
   .trace .hint{padding:0 12px 10px;color:#93a4b3;margin:0}
+  .followbox{margin-top:12px;padding:10px 12px;border:1px dashed #cfd9e2;border-radius:8px;background:#fcfdfe}
+  .followbox textarea{min-height:54px;font-size:14px}
   table.list{width:100%;border-collapse:collapse;font-size:13px}
   table.list th,table.list td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
   table.list th{background:#f6f9fb;color:var(--ink-2);font-weight:600;font-size:12px}
@@ -111,6 +113,7 @@
         <div class="chips" id="chips"></div>
         <div class="row">
           <button id="btnFill">生成单据</button>
+          <button class="ghost" id="btnNew">新建一单</button>
           <button class="ghost" id="btnClear">清空</button>
           <span class="meta" id="latency"></span>
         </div>
@@ -228,23 +231,57 @@ function render(r){
     ? `<div class="ask">需要补充：<b>${r.missing.map(k => (FIELDS.find(f=>f.key===k)||{}).label || k).join("、")}</b><br>${esc(r.question||"")}</div>`
     : "";
   const ok = r.ready ? `<div class="okband">字段齐备、校验通过，可提交落单</div>` : "";
+  const follow = `<div class="followbox">
+      <textarea id="follow" placeholder="${r.done
+        ? "要改单就接着说，例如：金额改成八千五，我记错了"
+        : "补充上面的信息，例如：八千零五，尾号 8842 那张卡"}"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="btnFollow">${r.done ? "按修正改单" : "补充提交"}</button>
+        <span class="meta">第 ${r.turn || 1} 轮 · 会话 ${(r.session_id || "").slice(-4)}</span>
+      </div>
+    </div>`;
   $("#result").innerHTML = slipHTML(doc, doc.urgent === "是")
-    + `<div class="issues">${issues}</div>` + ask + ok + traceHTML(r);
+    + `<div class="issues">${issues}</div>` + ask + ok + follow + traceHTML(r);
 }
 
-$("#btnFill").onclick = async () => {
-  const text = $("#text").value.trim();
-  if(!text) return;
-  $("#btnFill").disabled = true; $("#latency").textContent = "推理中…";
+let SID = null;
+function newSid(){
+  SID = "web_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+async function fill(text, btn){
+  btn.disabled = true; $("#latency").textContent = "推理中…";
   try{
     const r = await fetch("/api/fill", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({text})}).then(x => x.json());
+      body: JSON.stringify({text, session_id: SID})}).then(x => x.json());
     render(r);
   }catch(e){
     $("#result").innerHTML = `<div class="issue error">请求失败：${esc(e.message)}</div>`;
-  }finally{ $("#btnFill").disabled = false; }
+  }finally{ btn.disabled = false; }
+}
+
+$("#btnFill").onclick = () => {
+  const text = $("#text").value.trim();
+  if(!text) return;
+  if(!SID) newSid();
+  fill(text, $("#btnFill"));
 };
-$("#btnClear").onclick = () => { $("#text").value=""; $("#result").innerHTML =
+$("#btnNew").onclick = () => {
+  SID = null; $("#text").value = "";
+  $("#result").innerHTML = '<div class="empty">新的一单：左侧输入口述内容后点「生成单据」</div>';
+  $("#latency").textContent = "";
+};
+// 追问/改单的按钮在结果区里反复重建，用事件委托绑一次即可
+document.addEventListener("click", (e) => {
+  if(e.target && e.target.id === "btnFollow"){
+    const box = document.getElementById("follow");
+    const t = box ? box.value.trim() : "";
+    if(!t) return;
+    if(!SID) newSid();
+    fill(t, e.target);
+  }
+});
+$("#btnClear").onclick = () => { SID = null; $("#text").value=""; $("#result").innerHTML =
   '<div class="empty">左侧输入口述内容后点「生成单据」</div>'; $("#latency").textContent=""; };
 
 $("#btnSample").onclick = () => {

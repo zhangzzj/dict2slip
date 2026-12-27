@@ -73,20 +73,37 @@ def cn_to_int(text: str) -> int | None:
 
 _TAIL_FRAG = re.compile(r"(?:尾号|卡号|账号)[^0-9]{0,6}\d{4,10}(?:\s*那?张卡)?|\d{4,10}\s*那?张卡")
 
+# 柜面改单的口头标志："金额改成八千五""不是八千零五，是八千五"
+_CORRECTION = re.compile(r"改成|改为|更正|纠正|不是|记错|说错|应该是|应当是|重新说")
+
+
+def _amount_candidates(text: str) -> list[tuple[int, str]]:
+    """把文本里所有金额表述按出现位置列出来，供"最后一次为准"的改单场景使用。"""
+    t = _TAIL_FRAG.sub("", text)
+    out: list[tuple[int, str]] = []
+    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(万|千)?", t):
+        val = float(m.group(1)) * ({"万": 10000, "千": 1000}.get(m.group(2) or "", 1))
+        out.append((m.start(), f"{val:.2f}"))
+    for m in re.finditer(r"[零〇一壹二两贰三叁四肆五伍六陆七柒八捌九玖十拾百佰千仟万]{2,8}", t):
+        val = cn_to_int(m.group(0))
+        if val:
+            out.append((m.start(), f"{val:.2f}"))
+    out.sort(key=lambda x: x[0])
+    return out
+
 
 def _amount(text: str) -> str:
-    # 先把"尾号 8842 那张卡"这类片段摘掉，否则 8842 会被当成金额
-    t = _TAIL_FRAG.sub("", text)
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(万|千)?", t)
-    if m:
-        val = float(m.group(1)) * ({"万": 10000, "千": 1000}.get(m.group(2) or "", 1))
-        return f"{val:.2f}"
-    m = re.search(r"([零〇一壹二两贰三叁四肆五伍六陆七柒八捌九玖十拾百佰千仟万]{1,8})", t)
-    if m:
-        val = cn_to_int(m.group(1))
-        if val:
-            return f"{val:.2f}"
-    return ""
+    """取金额；口述里出现"改成/不是/记错了"时以最后一次表述为准。
+
+    不这样做，多轮改单会一直被第一轮的数字钉住——mock 模式没有提示词可依赖，
+    只能靠这个显式规则对齐模型侧的行为。
+    """
+    cands = _amount_candidates(text)
+    if not cands:
+        return ""
+    if _CORRECTION.search(text):
+        return cands[-1][1]
+    return cands[0][1]
 
 
 def _payee_name(text: str) -> str:

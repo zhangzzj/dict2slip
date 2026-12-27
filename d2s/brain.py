@@ -31,7 +31,7 @@ class Brain:
         self._schema_ok: bool | None = None  # None=未探测, True/False=后端是否吃 json_schema
 
     # ------------------------------------------------------------ 对外
-    def extract(self, text: str, ctx: dict | None = None) -> dict:
+    def extract(self, text: str, ctx: dict | None = None, known: dict | None = None) -> dict:
         started = time.time()
         if self.mock:
             from .mock_llm import extract_rule_based
@@ -43,6 +43,7 @@ class Brain:
             payer_name=(ctx or {}).get("name", ""),
             payer_account=(ctx or {}).get("account", ""),
             payer_bank=(ctx or {}).get("bank", ""),
+            known_block=fields.known_block(known),
             text=text.strip(),
         )
         last_err = None

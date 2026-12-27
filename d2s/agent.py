@@ -23,6 +23,10 @@ from . import fields
 
 AGENT_VERSION = "dict2slip-agent/0.1"
 
+# 多轮时可以从上一轮继承的字段：只有柜员口述出来的那些。
+# amount_cn 是从金额派生的，payer_* 是业务上下文，都不能当"上一轮记忆"往下传。
+CARRY_FIELDS = ("payee_name", "payee_account", "amount", "purpose", "urgent")
+
 
 @dataclass
 class Tool:
@@ -175,7 +179,8 @@ class AgentRuntime:
         return fields.postprocess(doc, self.book)
 
     # ---------------------------------------------------------- 编排
-    def fill(self, text: str, ctx: dict | None = None) -> dict:
+    def fill(self, text: str, ctx: dict | None = None,
+             known: dict | None = None, turn: int = 1) -> dict:
         started = time.time()
         trace: list[dict] = []
 
@@ -192,10 +197,18 @@ class AgentRuntime:
 
         # 1) 感知：模型（或 mock 规则替身）把口述变成字段
         t = time.time()
-        got = self.brain.extract(text, ctx or self.book.payer_context)
+        got = self.brain.extract(text, ctx or self.book.payer_context, known)
         raw = dict(got.get("raw") or {})
+        # mock 替身不读提示词，多轮时得手动把上一轮已确认的字段补到空位上，
+        # 否则第二轮只会看到本轮这一小段口述。模型模式下这件事由提示词完成。
+        # 只继承"柜员口述出来的"字段：amount_cn 是派生值、payer_* 是上下文，
+        # 继承它们会在改金额时留下一个对不上的旧大写。
+        if known:
+            for key in CARRY_FIELDS:
+                if known.get(key) and not raw.get(key):
+                    raw[key] = known[key]
         step("perceive", "model_extract",
-             {"text": text[:60] + ("…" if len(text) > 60 else "")},
+             {"turn": turn, "text": text[:60] + ("…" if len(text) > 60 else "")},
              {"fields_filled": [k for k, v in raw.items() if v]},
              int((time.time() - t) * 1000),
              note="mock 模式为规则替身，非模型能力")
@@ -256,6 +269,7 @@ class AgentRuntime:
         out.update({
             "input": text,
             "raw": raw,
+            "turn": turn,
             "latency_ms": int((time.time() - started) * 1000),
             "model_latency_ms": got.get("latency_ms", 0),
             "mode": got.get("mode", "model"),
