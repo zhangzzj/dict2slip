@@ -26,11 +26,11 @@
 
 ## 三、登记时要说清的三句话
 
-- baseline commit：`0c4969c`（`baseline: 一言成单 Dict2Slip 骨架`，全 hash `0c4969cbeb845f103e8e321e5d93d443988a1678`）
-- 赛前已有：仅方法论与字段口径经验，无代码复用
-- 赛期新增：抽取调优、管线联调、批量并发、界面与 demo、方向二量化与 benchmark
+- baseline commit：`dce66ca`（`feat(agent): 自研 Agent 运行时`，全 hash `dce66cae2e55ee8cfc6122efed3c883fc4b3d29e`）——赛前最后一个含功能代码的提交
+- 赛前已有：方法论与字段口径经验（无代码复用）+ 本仓库自建的可运行骨架（含 Agent 运行时、mock 替身、24 条用例、界面）
+- 赛期新增：真模型接入与 schema 校准、模型实测数字、Agent 模型侧调度实验、并发调参、界面与 demo、方向二量化与 benchmark
 
-> 注意：2026-12-27 统一提交身份（zhangzj / gp1000@126.com）时改写过提交历史，此前记录的旧 hash `43ad1da` 已作废，组队登记一律用上面的新 hash。
+> 注意：2026-12-27 统一提交身份（zhangzj / gp1000@126.com）时改写过提交历史，更早记录的 `43ad1da`、`0c4969c` 均已作废，组队登记一律用上面的新 hash。
 > 主仓 https://github.com/zhangzzj/dict2slip ，镜像 https://gitcode.com/gp1000/dict2slip 。
 
 > 说明：本文件是内部底稿，提交版说明文档将据此生成对外表述。
