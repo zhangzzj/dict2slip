@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from d2s.accounts import AccountBook  # noqa: E402
+from d2s.agent import AgentRuntime  # noqa: E402
 from d2s.brain import Brain, ModelError  # noqa: E402
 from d2s.fields import LABEL, postprocess  # noqa: E402
 
@@ -58,11 +59,12 @@ def main(argv=None):
     book = AccountBook()
     brain = Brain(args.base_url, args.model, mock=args.mock,
                   names=[a["name"] for a in book.accounts])
+    runtime = AgentRuntime(brain, book)
 
     def run(case):
         started = time.time()
         try:
-            got = postprocess(brain.extract(case["text"], book.payer_context)["raw"], book)
+            got = runtime.fill(case["text"], book.payer_context)
         except ModelError as exc:
             got = {"document": {}, "ready": False, "issues": [], "missing": [], "question": str(exc)}
         ok, diffs = check(case, got)

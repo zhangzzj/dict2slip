@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 results/*.json
 !results/.gitkeep
+# 压测结果一律不入库：mock 模式的延迟/吞吐没有性能含义，避免被误当提交材料
+bench/results/*.json
 logs-*.log
 run.log
 run.err.log

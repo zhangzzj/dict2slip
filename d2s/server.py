@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import fields
 from .accounts import AccountBook
+from .agent import AGENT_VERSION, AgentRuntime
 from .brain import Brain, ModelError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +29,7 @@ class App:
     def __init__(self, brain: Brain, book: AccountBook, batch_workers: int = 8):
         self.brain = brain
         self.book = book
+        self.runtime = AgentRuntime(brain, book)
         self.pool = ThreadPoolExecutor(max_workers=batch_workers)
 
     def fill(self, text: str, ctx: dict | None = None) -> dict:
@@ -35,17 +37,9 @@ class App:
         if not text:
             return {"input": "", "error": "口述内容为空", "ready": False}
         try:
-            got = self.brain.extract(text, ctx or self.book.payer_context)
+            return self.runtime.fill(text, ctx or self.book.payer_context)
         except ModelError as exc:
             return {"input": text, "error": str(exc), "ready": False, "mode": "mock" if self.brain.mock else "model"}
-        out = fields.postprocess(got["raw"], self.book)
-        out.update({
-            "input": text,
-            "raw": got["raw"],
-            "latency_ms": got["latency_ms"],
-            "mode": got["mode"],
-        })
-        return out
 
     def batch(self, texts: list[str]) -> dict:
         started = time.time()
@@ -116,8 +110,13 @@ def make_handler(app: App):
                     "mode": "mock" if app.brain.mock else "model",
                     "model": app.brain.model,
                     "upstream": app.brain.base_url,
+                    "agent": AGENT_VERSION,
+                    "tools": app.runtime.tools.names(),
                     "fields": [{"key": k, "label": cn, "required": req} for k, cn, req in FIELDS_VIEW],
                 })
+                return
+            if path == "/api/agent/tools":
+                self._json({"agent": AGENT_VERSION, "tools": app.runtime.tool_schemas()})
                 return
             if path == "/api/accounts":
                 q = (parse_qs(parsed.query).get("q") or [""])[0]
