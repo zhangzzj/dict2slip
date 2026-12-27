@@ -39,8 +39,9 @@
   .chat{flex:1;overflow-y:auto;padding:20px 22px 8px;display:flex;flex-direction:column;gap:16px}
   .chat-inner{width:100%;max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 
-  .msg{display:flex;flex-direction:column;gap:7px;animation:pop .22s ease-out both}
-  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .msg{display:flex;flex-direction:column;gap:7px;animation:pop .22s ease-out}
+  /* 只动位移、不动透明度：投屏/录屏环境动画可能被节流在某一帧，透明度起始为 0 会让内容整块隐身 */
+  @keyframes pop{from{transform:translateY(6px)}to{transform:none}}
   .msg.me{align-items:flex-end}
   .bub{padding:11px 15px;border-radius:14px;font-size:14.5px;line-height:1.72;
     background:#fff;border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;
@@ -334,7 +335,69 @@
   .demostate{font-size:12px;color:var(--accent);background:#eef5fd;border:1px solid #cfe2f7;
     border-radius:9px;padding:8px 11px;margin-bottom:10px}
 
+  /* ── 首屏：三秒读懂 ── */
+  .hero{position:relative;overflow:hidden;border-radius:16px;padding:22px 24px 20px;
+    background:radial-gradient(130% 120% at 10% 0%,#245179 0%,#12314f 48%,#0b2033 100%);
+    color:#fff;box-shadow:0 12px 34px rgba(15,43,70,.26)}
+  .hero:before{content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+    background-size:26px 26px;
+    -webkit-mask-image:radial-gradient(120% 100% at 82% 0%,#000 18%,transparent 70%);
+    mask-image:radial-gradient(120% 100% at 82% 0%,#000 18%,transparent 70%)}
+  .hero .tag{position:relative;font-size:10.5px;letter-spacing:1.6px;opacity:.68}
+  .hero h2{position:relative;margin:8px 0 7px;font-size:23px;letter-spacing:1.4px;font-weight:600}
+  .hero h2 em{font-style:normal;color:#e7c894}
+  .hero p{position:relative;margin:0;font-size:13px;line-height:1.72;opacity:.84;max-width:530px}
+  .heroStats{position:relative;display:flex;gap:22px;margin:15px 0 16px}
+  .heroStats div{display:flex;align-items:baseline;gap:5px}
+  .heroStats b{font-size:22px;font-variant-numeric:tabular-nums}
+  .heroStats span{font-size:10.5px;opacity:.62}
+  .heroBtns{position:relative;display:flex;gap:9px;flex-wrap:wrap}
+  .hbig{background:#f0d3a1;color:#3a2408;border:0;border-radius:10px;padding:9px 17px;
+    font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+  .hbig:hover{background:#f8e2bb}
+  .hghost{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.3);
+    border-radius:10px;padding:9px 14px;font:inherit;font-size:13px;cursor:pointer}
+  .hghost:hover{background:rgba(255,255,255,.18)}
+  .note{font-size:12px;color:var(--ink3);line-height:1.7;padding:0 4px}
+
+  /* ── 会诊圆桌：谁说了话、谁跟谁顶上了 ── */
+  .round{position:relative;height:326px;margin:6px 0 12px}
+  .round .lanes{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    border:1px dashed #dde5ec;border-radius:50%}
+  .round .node{position:absolute;width:58px;height:58px;border-radius:50%;display:grid;
+    place-items:center;font-size:11px;line-height:1.25;text-align:center;transform:translate(-50%,-50%);
+    background:#f4f7fa;border:1px solid #e3eaf1;color:#a9b5c1;transition:.22s}
+  .round .node.on{background:linear-gradient(160deg,#1b4a72,#2f7bbd);color:#fff;border-color:#2f7bbd;
+    box-shadow:0 5px 16px rgba(27,74,114,.3)}
+  .round .node.dis{background:#fff;border-color:#e6a7a1;color:#b3261e;
+    box-shadow:0 0 0 4px rgba(179,38,30,.09)}
+  .round .core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center}
+  .round .core .ring{width:92px;height:92px;border-radius:50%;border:2px dashed #cbd6e0;
+    display:grid;place-items:center;font-size:12.5px;color:#5d6f7f;line-height:1.3;
+    padding:8px;background:#fff}
+  .round .core.ok .ring{border-color:#a9d5c4;color:var(--ok);background:#f6fbf9}
+  .round .core.ask .ring{border-color:#e3c79a;color:var(--warn);background:#fdfaf3}
+  .round .core.warn .ring{border-color:#e3c79a;color:var(--warn);background:#fdfaf3}
+  .round .core.err .ring{border-color:#e6b3ae;color:var(--err);background:#fdf6f5}
+  .round .core.dis .ring{border-color:#e6b3ae;color:var(--err);background:#fdf6f5;
+    box-shadow:0 0 0 4px rgba(179,38,30,.09)}
+  .round .core .who{font-size:10px;color:#a3b0bc;margin-top:5px}
+
+  /* ── 动效：逐层点亮、盖章落下 ── */
+  .laybar .l{transition:background .18s,color .18s,border-color .18s,transform .18s}
+  .laybar .l.on{transform:translateY(-1px)}
+  @keyframes stampIn{0%{transform:rotate(-14deg) scale(2.3)}
+    62%{transform:rotate(6deg) scale(.95)}100%{transform:rotate(6deg) scale(1)}}
+  .stamp.on,.blocked{animation:stampIn .44s cubic-bezier(.2,.9,.3,1.18)}
+
   @media (max-width:820px){
+    .hero{padding:18px 18px 16px}
+    .hero h2{font-size:20px;letter-spacing:1px}
+    .round{height:300px}
+    .round .node{width:52px;height:52px;font-size:10.5px}
+    .round .core .ring{width:84px;height:84px;font-size:11.5px}
     .voice{grid-template-columns:52px 1fr}
     .task .row{grid-template-columns:46px 1fr auto}
   }
@@ -550,10 +613,43 @@ function memoryHTML(r){
 }
 
 // 会诊桌：把八个岗位各自的话摆出来。分歧不藏，裁决单独一行。
+// 会诊圆桌：谁说了话、谁跟谁顶上了。分歧双方套红环，中间写裁定。
+// 竖排文字仍然保留在下面——图是给人看的，话是给人读的，两样都不能少。
+const NAME2ID = {"改写官":"rewriter", "意图官":"router", "听写官":"scribe", "查账官":"ledger",
+  "合规官":"guard", "制单官":"clerk", "复核官":"auditor", "陪办官":"host"};
+
+function layoutRound(root){
+  const box = root.querySelector(".round");
+  if(!box) return;
+  const nodes = [...box.querySelectorAll(".node")];
+  if(!nodes.length) return;
+  const w = box.clientWidth || 320, h = box.clientHeight || 326;
+  const R = Math.max(84, Math.min(132, (w - 78) / 2, h / 2 - 36));
+  let lane = box.querySelector(".lanes");
+  if(!lane){ lane = document.createElement("div"); lane.className = "lanes"; box.insertBefore(lane, box.firstChild); }
+  lane.style.width = lane.style.height = `${(R * 2).toFixed(1)}px`;
+  nodes.forEach((n, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / nodes.length;
+    n.style.left = `calc(50% + ${(R * Math.cos(a)).toFixed(1)}px)`;
+    n.style.top = `calc(50% + ${(R * Math.sin(a)).toFixed(1)}px)`;
+  });
+}
+
 function consultHTML(r){
   const b = r.consult;
   if(!b || !b.lines || !b.lines.length) return "";
   const chair = b.chair || {};
+  const spoke = new Set(b.lines.map(l => l.name));
+  const dis = new Set();
+  (b.conflicts || []).forEach(c => (c.between || []).forEach(x => dis.add(NAME2ID[x] || x)));
+  const ring = TEAM.filter(a => a.id !== "host").map(a => {
+    const on = spoke.has(a.name), d = dis.has(a.id);
+    return `<div class="node ${on ? "on" : ""} ${d ? "dis" : ""}" title="${esc(a.role || "")}">${esc(a.name)}</div>`;
+  }).join("");
+  const round = `<div class="round">${ring}
+    <div class="core ${esc(chair.tone || "")} ${dis.has("host") ? "dis" : ""}">
+      <div class="ring">${esc(chair.verdict || "会诊中")}</div>
+      <div class="who">陪办官 · 裁定</div></div></div>`;
   const voices = b.lines.map(l =>
     `<div class="voice ${esc(l.kind || "say")}"><span class="n">${esc(l.name)}</span>
       <span class="t">${esc(l.text)}</span></div>`).join("");
@@ -567,6 +663,7 @@ function consultHTML(r){
   return `<div class="board">
     <div class="bhead"><span>会诊 · ${b.spoke || b.lines.length} 岗发言</span>
       <span class="chair ${esc(chair.tone || "")}">陪办官裁定：${esc(chair.verdict || "")}</span></div>
+    ${round}
     <div class="voices">${voices}</div>${cfs}
     ${chair.text ? `<div class="src" style="font-size:11.5px;color:#8798a6;margin-top:8px">${esc(chair.text)}</div>` : ""}</div>`;
 }
@@ -647,9 +744,14 @@ function pushAgent(p){
   parts.push(bandHTML(r));
   d.innerHTML = parts.filter(Boolean).join("");
   $("#feed").appendChild(d);
+  // 三样动效都基于真实结果，不是装饰：逐层点亮（走了哪层）、圆桌定位（谁发言/谁顶上了）、数字滚动
+  animateLayers(d);
+  layoutRound(d);
+  countUp(d);
   // 回复比视口高时，把它的开头对齐到视口顶部，否则人只看到尾巴，看不到"谁干了什么"
   const c = $("#chat");
   const over = d.offsetHeight > c.clientHeight - 24;
+  // 有圆桌时等高一点再对齐，避免刚定位就先被滚过去
   if(over){
     c.scrollTop += d.getBoundingClientRect().top - c.getBoundingClientRect().top - 10;
   }else{ scrollDown(); }
@@ -673,18 +775,26 @@ function typing(on){
 }
 
 function welcome(){
-  $("#feed").innerHTML = "";
-  const d = document.createElement("div");
-  d.className = "msg ai";
-  d.innerHTML = `<div class="who"><span class="av">办</span>陪办官 · 柜面八岗已就位</div>
-    <div class="bub">我是鉴付的柜面陪办。你把要办的说清楚，我照办。
+  $("#feed").innerHTML = `<div class="msg ai"><div class="hero">
+      <div class="tag">BUILD ON SGLANG · 方向一 · 柜面代办</div>
+      <h2>逐笔鉴真，<em>该付才付</em></h2>
+      <p>八个岗位会诊一件事：说不清就问，办不了就说清为什么、该怎么办；这个柜口付过什么它记得，一批也能一句话结掉。</p>
+      <div class="heroStats">
+        <div><b>5</b><span>层架构</span></div>
+        <div><b>8</b><span>个岗位</span></div>
+        <div><b>5</b><span>个创新点</span></div>
+        <div><b>0</b><span>处外部 API</span></div>
+      </div>
+      <div class="heroBtns">
+        <button class="hbig" data-act="demo">▶ 一键演示（约 30 秒）</button>
+        <button class="hghost" data-act="arch">看架构</button>
+        <button class="hghost" data-act="obs">看观测</button>
+      </div>
+    </div></div>
+    <div class="msg ai"><div class="bub">试一句：<b>给顾长风打五千，尾号 3334，货款</b> —— 我会当场告诉你这张卡现在不能收钱，以及该怎么改。
 
-说不清的地方我停下来问你，不猜；办不了的——对方卡冻结了、这笔超限额了、尾号和户名对不上——我当场告诉你为什么、该怎么办。
-
-这个柜口记得以前办过什么：同一笔钱要是又付一遍、同一个人最近连着几笔合起来像在拆单，我会在你点确认之前说出来。
-
-错了就接着说，我按改单处理，不是从头再来。也可以一句话交代一批，比如「把本月到期的货款都结了」。</div>`;
-  $("#feed").appendChild(d); scrollDown();
+说错了就接着说，我按改单处理，不是从头再来。</div></div>`;
+  scrollDown();
 }
 
 async function send(text){
@@ -792,20 +902,48 @@ async function loadArch(){
   return ARCH;
 }
 
-// 一条消息底下的证据条：五层 + 两横线，走到哪层亮哪层；命中的创新点单独标出来
+// 一条消息底下的证据条：五层 + 两横线，走到哪层亮哪层；命中的创新点单独标出来。
+// 先渲染成灰的，等消息落地后再逐层点亮——让人亲眼看见"一层层走过去"，而不是一屏结果
 function bpHTML(r){
   const bp = r.blueprint;
   if(!bp) return "";
   const hit = (bp.layers_hit || []).map(x => x.id);
   const L = (ARCH && ARCH.layers) || [], C = (ARCH && ARCH.cross) || [];
-  const chip = (x, ct) => `<span class="l ${ct ? "ct" : ""} ${hit.includes(x.id) ? "on" : ""}">${esc(x.name)}</span>`;
+  const chip = (x, ct) => `<span class="l ${ct ? "ct" : ""}"${hit.includes(x.id) ? ' data-on="1"' : ""}>${esc(x.name)}</span>`;
   const ivs = (bp.innovations_hit || []).map(id =>
-    `<span class="iv2">✓ ${esc(IV_NAME[id] || id)}</span>`).join("");
+    `<span class="iv2" data-on="1">✓ ${esc(IV_NAME[id] || id)}</span>`).join("");
   const miss = (bp.missing && bp.missing.length)
     ? `<span class="miss">缺环 ${bp.missing.length}</span>` : "";
   return `<div class="laybar"><span class="t">这一单 ${bp.steps} 步 · 走过 ${hit.length} 层</span>${
     L.map(x => chip(x, false)).join("")}<span class="sep"></span>${
     C.map(x => chip(x, true)).join("")}${ivs}${miss}</div>`;
+}
+
+// 逐层点亮：证据条里的命中项按 90ms 一档依次亮
+function animateLayers(root){
+  const chips = root.querySelectorAll(".laybar [data-on='1']");
+  chips.forEach((c, i) => setTimeout(() => c.classList.add("on"), 80 + i * 90));
+}
+
+function countUp(root){
+  (root || document).querySelectorAll(".kpi .v[data-num]").forEach(el => {
+    const target = Number(el.dataset.num) || 0;
+    const final = el.dataset.txt != null ? el.dataset.txt : String(target);
+    // 先写真值：动画只是锦上添花，环境不跑动画时数字也必须是准的
+    el.textContent = final;
+    if(!target) return;
+    requestAnimationFrame(start => {
+      el.textContent = "0";
+      const tick = ts => {
+        const p = Math.min(1, (ts - start) / 420);
+        el.textContent = String(Math.round(target * (1 - Math.pow(1 - p, 3))));
+        if(p < 1) requestAnimationFrame(tick); else el.textContent = final;
+      };
+      requestAnimationFrame(tick);
+    });
+    // 兜底：rAF 被节流时，半秒后直接落真值
+    setTimeout(() => { if(el.textContent === "0") el.textContent = final; }, 500);
+  });
 }
 
 function archPanel(){
@@ -835,7 +973,7 @@ function obsHTML(o){
 function obsInner(o){
   const d = o.decisions || {}, bs = o.latency || {};
   const total = o.total || 0;
-  const kpi = (v, l) => `<div class="kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`;
+  const kpi = (v, l) => `<div class="kpi"><div class="v" data-num="${Number(v) || 0}" data-txt="${esc(v)}">0</div><div class="l">${esc(l)}</div></div>`;
   const blocked = ["blocked","over_limit","conflict","ambiguous","repeat"]
     .reduce((s,k) => s + (d[k] || 0), 0);
   const memSum = Object.values(o.memory || {}).reduce((s,v) => s + v, 0);
@@ -879,6 +1017,7 @@ async function refreshObsBody(){
   try{
     const o = await fetch("/api/obs").then(x => x.json());
     box.innerHTML = obsInner(o);
+    countUp(box);
   }catch(e){ /* 观测失败不影响对话 */ }
 }
 
@@ -891,8 +1030,10 @@ async function openDrawer(kind){
     $("#dbody").innerHTML = archPanel();
   }else{
     $("#dtitle").textContent = "观测 · 这台机器上真发生过的事";
-    try{ $("#dbody").innerHTML = obsHTML(await fetch("/api/obs").then(x => x.json())); }
-    catch(e){ $("#dbody").innerHTML = `<div class="band err">观测读取失败：${esc(e.message)}</div>`; }
+    try{
+      $("#dbody").innerHTML = obsHTML(await fetch("/api/obs").then(x => x.json()));
+      countUp($("#dbody"));
+    }catch(e){ $("#dbody").innerHTML = `<div class="band err">观测读取失败：${esc(e.message)}</div>`; }
   }
 }
 
@@ -929,6 +1070,14 @@ $("#btnObs").onclick = () => openDrawer("obs");
 $("#btnDemo").onclick = runDemo;
 $("#btnDrawerClose").onclick = () => { $("#drawer").classList.remove("on"); DRAWER = null; };
 document.addEventListener("click", e => {
+  const a = e.target.closest("[data-act]");
+  if(a){
+    const act = a.dataset.act;
+    if(act === "demo") runDemo();
+    else if(act === "arch") openDrawer("arch");
+    else openDrawer("obs");
+    return;
+  }
   const b = e.target.closest("[data-demo]");
   if(!b) return;
   const iv = ((ARCH && ARCH.innovations) || [])[+b.dataset.demo];
