@@ -23,24 +23,36 @@ _NAME_STOP = set("给向从把对的在是了转账打付汇")
 
 
 def cn_to_int(text: str) -> int | None:
-    """覆盖柜面常见口述：三万二 / 两千三 / 六百八十 / 十五（末位省略单位）。
+    """覆盖柜面常见口述：三万二 / 两千三 / 八百零五 / 十万零五千。
 
-    末尾孤立的个位数按"上一个单位的十分之一"计：三万二=32000、两千三=2300、
-    三百五=350。这是口语金额的固定习惯，按位直加会算错一个数量级。
+    末尾孤立的个位数按"上一个单位的十分之一"计：三万二=32000、两千三=2300。
+    但被"零"隔开的个位是真个位：八千零五=8005、一万零五十=10050——不能当成 8500，
+    这是会直接导致错款的那类错误。
     """
     total = 0
     section = 0
     num = 0
     last_unit = 1
+    zero_seen = False
+    tail_after_zero = False
     seen = False
     for ch in text:
         if ch in _CN_NUM:
-            num = _CN_NUM[ch]
+            d = _CN_NUM[ch]
             seen = True
+            if d == 0:
+                zero_seen = True
+                num = 0
+            else:
+                tail_after_zero = zero_seen
+                zero_seen = False
+                num = d
         elif ch in _CN_UNIT:
             unit = _CN_UNIT[ch]
             seen = True
             last_unit = unit
+            zero_seen = False
+            tail_after_zero = False
             if unit == 10000:
                 if section == 0 and num == 0:
                     section = unit          # 裸"万"按 1 万
@@ -55,7 +67,7 @@ def cn_to_int(text: str) -> int | None:
     if not seen:
         return None
     if num:
-        section += num * max(last_unit // 10, 1)
+        section += num if tail_after_zero else num * max(last_unit // 10, 1)
     return total + section
 
 
