@@ -1,0 +1,177 @@
+"""HTTP 服务：一个填单接口、一个批量接口、一个静态页。
+
+刻意只用标准库，不引 FastAPI/uvicorn：评审在断网机器上跑一键脚本，
+少一个依赖就少一个起不来的理由。批量并发靠线程池，够 50 单压测用。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import fields
+from .accounts import AccountBook
+from .brain import Brain, ModelError
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = ROOT / "static"
+MAX_BATCH = 50
+
+
+class App:
+    def __init__(self, brain: Brain, book: AccountBook, batch_workers: int = 8):
+        self.brain = brain
+        self.book = book
+        self.pool = ThreadPoolExecutor(max_workers=batch_workers)
+
+    def fill(self, text: str, ctx: dict | None = None) -> dict:
+        text = (text or "").strip()
+        if not text:
+            return {"input": "", "error": "口述内容为空", "ready": False}
+        try:
+            got = self.brain.extract(text, ctx or self.book.payer_context)
+        except ModelError as exc:
+            return {"input": text, "error": str(exc), "ready": False, "mode": "mock" if self.brain.mock else "model"}
+        out = fields.postprocess(got["raw"], self.book)
+        out.update({
+            "input": text,
+            "raw": got["raw"],
+            "latency_ms": got["latency_ms"],
+            "mode": got["mode"],
+        })
+        return out
+
+    def batch(self, texts: list[str]) -> dict:
+        started = time.time()
+        items = [t for t in texts if (t or "").strip()][:MAX_BATCH]
+        results = list(self.pool.map(self.fill, items))
+        summary = {
+            "total": len(results),
+            "ready": sum(1 for r in results if r.get("ready")),
+            "need_info": sum(1 for r in results if not r.get("ready") and not r.get("error")),
+            "error": sum(1 for r in results if r.get("error")),
+            "elapsed_ms": int((time.time() - started) * 1000),
+        }
+        return {"results": results, "summary": summary}
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "Dict2Slip/0.1"
+
+        # ---------------------------------------------------- 基础
+        def log_message(self, fmt, *args):  # 安静一点，别把每行请求都刷进日志
+            return
+
+        def _json(self, obj, code=200):
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _file(self, path: Path):
+            if not path.is_file():
+                self.send_error(404, "not found")
+                return
+            body = path.read_bytes()
+            ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            if path.suffix == ".html":
+                ctype = "text/html; charset=utf-8"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not length:
+                return {}
+            try:
+                return json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                return {}
+
+        # ---------------------------------------------------- GET
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if path in ("/", "/index.html"):
+                self._file(STATIC / "index.html")
+                return
+            if path.startswith("/static/"):
+                self._file(STATIC / path[len("/static/"):])
+                return
+            if path == "/api/health":
+                self._json({
+                    "ok": True,
+                    "mode": "mock" if app.brain.mock else "model",
+                    "model": app.brain.model,
+                    "upstream": app.brain.base_url,
+                    "fields": [{"key": k, "label": cn, "required": req} for k, cn, req in FIELDS_VIEW],
+                })
+                return
+            if path == "/api/accounts":
+                q = (parse_qs(parsed.query).get("q") or [""])[0]
+                self._json({"accounts": [app.book.as_public(a) for a in app.book.search(q)]})
+                return
+            self.send_error(404, "not found")
+
+        # ---------------------------------------------------- POST
+        def do_POST(self):
+            path = urlparse(self.path).path
+            body = self._body()
+            if path == "/api/fill":
+                self._json(app.fill(body.get("text", "")))
+                return
+            if path == "/api/batch":
+                texts = body.get("texts") or []
+                if isinstance(texts, str):
+                    texts = [t for t in texts.splitlines()]
+                self._json(app.batch(texts))
+                return
+            self.send_error(404, "not found")
+
+    return Handler
+
+
+FIELDS_VIEW = fields.FIELDS
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="一言成单 Dict2Slip 服务")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--mock", action="store_true", help="规则替身模式，无需 GPU，用于开发自测")
+    ap.add_argument("--base-url", default="http://127.0.0.1:30000", help="SGLang OpenAI 兼容入口")
+    ap.add_argument("--model", default="qwen4-35b", help="与 SGLang 服务一致的模型名")
+    ap.add_argument("--accounts", default=None, help="账户表路径")
+    ap.add_argument("--batch-workers", type=int, default=8)
+    args = ap.parse_args(argv)
+
+    book = AccountBook(Path(args.accounts) if args.accounts else None)
+    brain = Brain(args.base_url, args.model, mock=args.mock,
+                  names=[a["name"] for a in book.accounts])
+    app = App(brain, book, batch_workers=args.batch_workers)
+
+    httpd = ThreadingHTTPServer((args.host, args.port), make_handler(app))
+    mode = "MOCK（规则替身，仅开发自测）" if args.mock else f"MODEL（上游 {args.base_url}）"
+    print(f"一言成单 Dict2Slip 已启动  http://{args.host}:{args.port}  模式：{mode}", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止", flush=True)
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

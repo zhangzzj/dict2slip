@@ -1,0 +1,115 @@
+"""规则抽取的本地替身（--mock 模式专用）。
+
+用途只有一个：在没有 GPU、模型还没起来的开发期，让整条链路（界面、接口、
+后处理、追问、批量）先跑通，不至于 D1 之前所有联调都卡在等算力上。
+
+评审走模型模式，不能拿这个冒充模型能力——作品要求写明"功能不靠写死结果"，
+所以这里只在 mock 模式生效，界面上也会明确标出 MOCK 水印。
+"""
+
+from __future__ import annotations
+
+import re
+
+_CN_NUM = {
+    "零": 0, "〇": 0, "一": 1, "壹": 1, "二": 2, "两": 2, "贰": 2, "三": 3, "叁": 3,
+    "四": 4, "肆": 4, "五": 5, "伍": 5, "六": 6, "陆": 6, "七": 7, "柒": 7,
+    "八": 8, "捌": 8, "九": 9, "玖": 9,
+}
+_CN_UNIT = {"十": 10, "拾": 10, "百": 100, "佰": 100, "千": 1000, "仟": 1000, "万": 10000}
+
+_PURPOSES = ["货款", "工资", "房租", "租金", "还款", "备用金", "服务费", "运费", "定金", "尾款", "往来款", "报销", "保证金"]
+_NAME_STOP = set("给向从把对的在是了转账打付汇")
+
+
+def cn_to_int(text: str) -> int | None:
+    """覆盖柜面常见口述：三万二 / 两千三 / 六百八十 / 十五（末位省略单位）。
+
+    末尾孤立的个位数按"上一个单位的十分之一"计：三万二=32000、两千三=2300、
+    三百五=350。这是口语金额的固定习惯，按位直加会算错一个数量级。
+    """
+    total = 0
+    section = 0
+    num = 0
+    last_unit = 1
+    seen = False
+    for ch in text:
+        if ch in _CN_NUM:
+            num = _CN_NUM[ch]
+            seen = True
+        elif ch in _CN_UNIT:
+            unit = _CN_UNIT[ch]
+            seen = True
+            last_unit = unit
+            if unit == 10000:
+                if section == 0 and num == 0:
+                    section = unit          # 裸"万"按 1 万
+                else:
+                    section = (section + num) * unit  # 十万=10 万，六百万=600 万
+                total += section
+                section = 0
+                num = 0
+            else:
+                section += (num or 1) * unit
+                num = 0
+    if not seen:
+        return None
+    if num:
+        section += num * max(last_unit // 10, 1)
+    return total + section
+
+
+_TAIL_FRAG = re.compile(r"(?:尾号|卡号|账号)[^0-9]{0,6}\d{4,10}(?:\s*那?张卡)?|\d{4,10}\s*那?张卡")
+
+
+def _amount(text: str) -> str:
+    # 先把"尾号 8842 那张卡"这类片段摘掉，否则 8842 会被当成金额
+    t = _TAIL_FRAG.sub("", text)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(万|千)?", t)
+    if m:
+        val = float(m.group(1)) * ({"万": 10000, "千": 1000}.get(m.group(2) or "", 1))
+        return f"{val:.2f}"
+    m = re.search(r"([零〇一壹二两贰三叁四肆五伍六陆七柒八捌九玖十拾百佰千仟万]{1,8})", t)
+    if m:
+        val = cn_to_int(m.group(1))
+        if val:
+            return f"{val:.2f}"
+    return ""
+
+
+def _payee_name(text: str) -> str:
+    m = re.search(r"(?:给|向|付给|转给|汇给)([\u4e00-\u9fa5]{2,4}?)(?:打|转|汇|付|的|尾号|\d|，|,|。|$)", text)
+    if m:
+        name = m.group(1)
+        if not (set(name) & _NAME_STOP):
+            return name
+    return ""
+
+
+def _tail(text: str) -> str:
+    m = re.search(r"尾号[^0-9]{0,6}(\d{4,6})", text)
+    if m:
+        return m.group(1)
+    m = re.search(r"(\d{4})\s*(?:那?张卡|的卡|卡)", text)
+    if m:
+        return m.group(1)
+    return ""
+
+
+def extract_rule_based(text: str, names: list[str] | None = None) -> dict:
+    purpose = next((p for p in _PURPOSES if p in text), "")
+    # 口述里出现账户表姓名时直接用最长匹配，比正则猜边界稳得多（仅 mock 模式）
+    hit = ""
+    for n in names or []:
+        if n and n in text and len(n) > len(hit):
+            hit = n
+    return {
+        "payer_name": "",
+        "payer_account": "",
+        "payee_name": hit or _payee_name(text),
+        "payee_account": _tail(text),
+        "amount": _amount(text),
+        "amount_cn": "",
+        "purpose": purpose,
+        "urgent": "是" if ("加急" in text or "急" in text) else "否",
+    }
